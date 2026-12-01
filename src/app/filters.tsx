@@ -12,9 +12,8 @@ import { PrimaryButton, SecondaryButton } from '@/components/ui/Buttons';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useAppState } from '@/context/AppStateContext';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
-import { BrandName, EMPTY_FILTERS, FilterState } from '@/types/product';
+import { FilterState } from '@/types/product';
 import {
-  countActiveFilters,
   extractAvailableFilterOptions,
   filterAndSortProducts,
 } from '@/utils/filterProducts';
@@ -34,10 +33,13 @@ export default function FiltersScreen() {
     [products, draft, sortBy]
   );
 
-  const activeCount = useMemo(() => countActiveFilters(draft), [draft]);
+  const activeCount =
+    draft.productTypes.length +
+    draft.powers.length +
+    draft.colorTemperatures.length;
 
   const toggleItem = (
-    group: Exclude<keyof FilterState, 'brands'>,
+    group: 'productTypes' | 'powers' | 'colorTemperatures',
     value: string
   ) => {
     setDraft((prev) => {
@@ -49,22 +51,18 @@ export default function FiltersScreen() {
     });
   };
 
-  const toggleBrand = (brand: BrandName) => {
-    setDraft((prev) => {
-      const next = prev.brands.includes(brand)
-        ? prev.brands.filter((b) => b !== brand)
-        : [...prev.brands, brand];
-      return { ...prev, brands: next };
-    });
-  };
-
   const handleApply = () => {
     setFilters(draft);
     router.back();
   };
 
   const handleClear = () => {
-    setDraft(EMPTY_FILTERS);
+    setDraft((prev) => ({
+      ...prev,
+      productTypes: [],
+      powers: [],
+      colorTemperatures: [],
+    }));
   };
 
   const renderChipGroup = (
@@ -119,17 +117,6 @@ export default function FiltersScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
-        {renderChipGroup('Brand', options.brands, draft.brands, (val) =>
-          toggleBrand(val as BrandName)
-        )}
-
-        {renderChipGroup(
-          'Category',
-          options.categories,
-          draft.categories,
-          (val) => toggleItem('categories', val)
-        )}
-
         {renderChipGroup(
           'Product Type',
           options.productTypes,
@@ -149,13 +136,6 @@ export default function FiltersScreen() {
           options.colorTemperatures,
           draft.colorTemperatures,
           (val) => toggleItem('colorTemperatures', val)
-        )}
-
-        {renderChipGroup(
-          'Voltage',
-          options.voltages,
-          draft.voltages,
-          (val) => toggleItem('voltages', val)
         )}
       </ScrollView>
 

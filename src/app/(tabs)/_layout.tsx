@@ -1,17 +1,19 @@
+import { Tabs } from 'expo-router';
+import React from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/ui/Icon';
 import { useAppState } from '@/context/AppStateContext';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette } from '@/theme/tokens';
-import { Tabs } from 'expo-router';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const { wishlistIds } = useAppState();
+  const { cartCount } = useAppState();
   const { isTablet } = useResponsive();
 
-  const baseBarHeight = Platform.OS === 'web' ? 68 : Platform.OS === 'ios' ? 58 : 66;
+  const baseBarHeight =
+    Platform.OS === 'web' ? 68 : Platform.OS === 'ios' ? 58 : 66;
   const bottomPad = Math.max(insets.bottom, 10);
 
   return (
@@ -71,37 +73,24 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="wishlist"
+        name="cart"
         options={{
-          title: 'Wishlist',
+          title: 'Cart',
           tabBarIcon: ({ focused }) => (
             <View style={styles.iconWrap}>
               <Icon
-                name={focused ? 'heart.fill' : 'heart'}
+                name="cart"
                 size={isTablet ? 23 : 21}
                 color={focused ? Palette.buttonPrimary : Palette.textSecondary}
               />
-              {wishlistIds.length > 0 && (
+              {cartCount > 0 && (
                 <View style={styles.badge}>
                   <Text style={styles.badgeText}>
-                    {wishlistIds.length > 9 ? '9+' : wishlistIds.length}
+                    {cartCount > 9 ? '9+' : cartCount}
                   </Text>
                 </View>
               )}
             </View>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="projects"
-        options={{
-          title: 'Projects',
-          tabBarIcon: ({ focused }) => (
-            <Icon
-              name="projects"
-              size={isTablet ? 23 : 21}
-              color={focused ? Palette.textPrimary : Palette.textSecondary}
-            />
           ),
         }}
       />
@@ -124,8 +113,6 @@ export default function TabsLayout() {
       <Tabs.Screen name="category/[slug]" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="categories" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="brand/[slug]" options={{ tabBarItemStyle: { display: 'none' } }} />
-      <Tabs.Screen name="project/[id]" options={{ tabBarItemStyle: { display: 'none' } }} />
-      <Tabs.Screen name="compare" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="about" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="privacy" options={{ tabBarItemStyle: { display: 'none' } }} />
     </Tabs>

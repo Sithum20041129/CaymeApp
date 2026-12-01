@@ -13,7 +13,7 @@ import { productMatchesCategory } from '@/utils/filterProducts';
 export default function CategoryScreen() {
   const { slug, name } = useLocalSearchParams<{ slug: string; name?: string }>();
   const { numColumns, isTablet, maxContentWidth } = useResponsive();
-  const { products, isWishlisted, toggleWishlist } = useAppState();
+  const { products, isInCart, toggleQuickCart } = useAppState();
   const cardWidth =
     numColumns === 4 ? '23.8%' : numColumns === 3 ? '32%' : '48.5%';
 
@@ -70,9 +70,9 @@ export default function CategoryScreen() {
             <View style={{ width: cardWidth }}>
               <ProductCard
                 product={item}
-                isWishlisted={isWishlisted(item.id)}
+                isInCart={isInCart(item.id)}
                 onPress={() => router.push(`/product/${item.id}`)}
-                onToggleWishlist={() => toggleWishlist(item.id)}
+                onToggleCart={() => toggleQuickCart(item)}
               />
             </View>
           )}

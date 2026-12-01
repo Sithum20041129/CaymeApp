@@ -1,18 +1,16 @@
-import { Image } from 'expo-image';
-import React, { useState } from 'react';
+import React from 'react';
 import { Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { Icon } from '@/components/ui/Icon';
+import { ProductImage } from '@/components/ui/ProductImage';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { CatalogProduct } from '@/types/product';
 
 interface ProductCardProps {
   product: CatalogProduct;
-  isWishlisted: boolean;
+  isInCart: boolean;
   onPress: () => void;
-  onToggleWishlist: () => void;
-  isCompared?: boolean;
-  onToggleCompare?: () => void;
+  onToggleCart: () => void;
   style?: ViewStyle;
 }
 
@@ -28,14 +26,11 @@ function getPrimaryCategoryLabel(product: CatalogProduct): string | null {
 
 export const ProductCard = React.memo(function ProductCard({
   product,
-  isWishlisted,
+  isInCart,
   onPress,
-  onToggleWishlist,
-  isCompared = false,
-  onToggleCompare,
+  onToggleCart,
   style,
 }: ProductCardProps) {
-  const [imageError, setImageError] = useState(false);
   const { scaleFont } = useResponsive();
   const imageUri = product.images[0];
   const categoryLabel = getPrimaryCategoryLabel(product);
@@ -49,62 +44,32 @@ export const ProductCard = React.memo(function ProductCard({
           accessibilityLabel={`${product.productName}, ${product.brand}`}
           style={({ pressed }) => [styles.imagePress, pressed && styles.pressed]}
         >
-          {imageUri && !imageError ? (
-            <Image
-              source={{ uri: imageUri }}
-              style={styles.image}
-              contentFit="contain"
-              transition={180}
-              cachePolicy="memory-disk"
-              onError={() => setImageError(true)}
-            />
-          ) : (
-            <View style={styles.imageFallback}>
-              <Icon name="grid" size={24} color={Palette.disabled} />
-              <Text style={styles.fallbackText}>No Image</Text>
-            </View>
-          )}
-        </Pressable>
-
-        <Pressable
-          onPress={onToggleWishlist}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={
-            isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'
-          }
-          style={[
-            styles.wishlistBtn,
-            isWishlisted && styles.wishlistBtnActive,
-          ]}
-        >
-          <Icon
-            name={isWishlisted ? 'heart.fill' : 'heart'}
-            size={18}
-            color={isWishlisted ? Palette.buttonPrimary : Palette.textSecondary}
+          <ProductImage
+            uri={imageUri}
+            contentFit="contain"
+            transition={180}
+            showFallbackLabel
           />
         </Pressable>
 
-        {onToggleCompare && (
-          <Pressable
-            onPress={onToggleCompare}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isCompared ? 'Remove from comparison' : 'Add to comparison'
-            }
-            style={[
-              styles.compareBtn,
-              isCompared && styles.compareBtnActive,
-            ]}
-          >
-            <Icon
-              name={isCompared ? 'check' : 'compare'}
-              size={13}
-              color={isCompared ? Palette.buttonText : Palette.textSecondary}
-            />
-          </Pressable>
-        )}
+        <Pressable
+          onPress={onToggleCart}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={
+            isInCart ? 'Remove from cart' : 'Add to cart'
+          }
+          style={[
+            styles.cartBtn,
+            isInCart && styles.cartBtnActive,
+          ]}
+        >
+          <Icon
+            name={isInCart ? 'check' : 'cart'}
+            size={16}
+            color={isInCart ? Palette.buttonText : Palette.textPrimary}
+          />
+        </Pressable>
       </View>
 
       <Pressable
@@ -170,20 +135,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-  imageFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.xxs,
-  },
-  fallbackText: {
-    ...Typography.micro,
-    color: Palette.textSecondary,
-  },
-  wishlistBtn: {
+  cartBtn: {
     position: 'absolute',
     top: Spacing.xs,
     right: Spacing.xs,
@@ -196,26 +148,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.border,
   },
-  wishlistBtnActive: {
+  cartBtnActive: {
     borderColor: Palette.buttonPrimary,
-    backgroundColor: Palette.background,
-  },
-  compareBtn: {
-    position: 'absolute',
-    bottom: Spacing.xs,
-    right: Spacing.xs,
-    width: 26,
-    height: 26,
-    borderRadius: Radii.pill,
-    backgroundColor: Palette.overlayLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Palette.border,
-  },
-  compareBtnActive: {
     backgroundColor: Palette.buttonPrimary,
-    borderColor: Palette.buttonPrimary,
   },
   meta: {
     padding: Spacing.sm,

@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrimaryButton, SecondaryButton } from '@/components/ui/Buttons';
 import { Icon } from '@/components/ui/Icon';
 import { ProductCard } from '@/components/ui/ProductCard';
+import { ProductImage } from '@/components/ui/ProductImage';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { EmptyState } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
@@ -34,12 +35,13 @@ export default function ProductDetailScreen() {
   const galleryHeight = isTablet ? Math.min(width * 0.52, 460) : width * 0.9;
   const {
     products,
-    isWishlisted,
-    toggleWishlist,
-    isCompared,
-    toggleCompare,
-    addToEnquiry,
+    isInCart,
+    addToCart,
+    toggleQuickCart,
   } = useAppState();
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const galleryRef = useRef<React.ComponentRef<typeof FlatList<string>>>(null);
 
   const product = useMemo(
     () => products.find((p) => p.id === id || p.slug === id),
@@ -50,6 +52,16 @@ export default function ProductDetailScreen() {
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [zoomVisible, setZoomVisible] = useState(false);
+
+  // Reset state and scroll position to top whenever navigating to a different product
+  useEffect(() => {
+    setQuantity(1);
+    setSelectedVariantIdx(0);
+    setActiveImageIndex(0);
+    setZoomVisible(false);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    galleryRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [id]);
 
   const selectedVariant = product?.variants[selectedVariantIdx];
 
@@ -77,12 +89,18 @@ export default function ProductDetailScreen() {
 
   const relatedProducts = useMemo(() => {
     if (!product) return [];
+    const nonBrandCats = product.categories.filter(
+      (c) =>
+        c !== 'Cayman Newlight' &&
+        c !== 'Hyundai Lighting' &&
+        c !== 'Luceva'
+    );
+    if (nonBrandCats.length === 0) return [];
     return products
       .filter(
         (p) =>
           p.id !== product.id &&
-          (p.brand === product.brand ||
-            p.categories.some((c) => product.categories.includes(c)))
+          p.categories.some((c) => nonBrandCats.includes(c))
       )
       .slice(0, 6);
   }, [products, product]);
@@ -102,29 +120,18 @@ export default function ProductDetailScreen() {
     );
   }
 
-  const wishlisted = isWishlisted(product.id);
-  const compared = isCompared(product.id);
+  const inCart = isInCart(product.id);
 
   const handleGalleryScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const idx = Math.round(e.nativeEvent.contentOffset.x / width);
     if (idx !== activeImageIndex) setActiveImageIndex(idx);
   };
 
-  const handleCompare = () => {
-    const res = toggleCompare(product.id);
-    if (res.limitReached) {
-      Alert.alert(
-        'Comparison Limit',
-        'You can compare up to 4 products at a time.'
-      );
-    }
-  };
-
-  const handleAddToEnquiryList = () => {
-    addToEnquiry(product, selectedVariant, quantity);
+  const handleAddToCart = () => {
+    addToCart(product, selectedVariant, quantity);
     Alert.alert(
-      'Added to Enquiry List',
-      `${product.productCode} (×${quantity}) has been added to your multi-product enquiry list in Wishlist.`
+      'Added to Cart',
+      `${product.productCode} (×${quantity}) has been added to your Cart.`
     );
   };
 
@@ -143,31 +150,19 @@ export default function ProductDetailScreen() {
         rightElement={
           <View style={styles.headerActions}>
             <Pressable
-              onPress={handleCompare}
-              hitSlop={10}
-              accessibilityLabel="Compare product"
-              style={styles.headerIconBtn}
-            >
-              <Icon
-                name={compared ? 'check' : 'compare'}
-                size={19}
-                color={Palette.textPrimary}
-              />
-            </Pressable>
-            <Pressable
-              onPress={() => toggleWishlist(product.id)}
+              onPress={() => router.push('/(tabs)/cart')}
               hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel={wishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+              accessibilityLabel="Open cart"
               style={[
                 styles.headerIconBtn,
-                wishlisted && styles.headerIconBtnActive,
+                inCart && styles.headerIconBtnActive,
               ]}
             >
               <Icon
-                name={wishlisted ? 'heart.fill' : 'heart'}
+                name="cart"
                 size={20}
-                color={wishlisted ? Palette.buttonPrimary : Palette.textSecondary}
+                color={Palette.textPrimary}
               />
             </Pressable>
           </View>
@@ -175,6 +170,7 @@ export default function ProductDetailScreen() {
       />
 
       <ScrollView
+        ref={scrollRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           { paddingBottom: 92 },
@@ -192,6 +188,7 @@ export default function ProductDetailScreen() {
               {product.images.length > 0 ? (
                 <>
                   <FlatList
+                    ref={galleryRef}
                     data={product.images}
                     keyExtractor={(uri, idx) => `${uri}-${idx}`}
                     horizontal
@@ -203,12 +200,11 @@ export default function ProductDetailScreen() {
                         onPress={() => setZoomVisible(true)}
                         style={[styles.slide, { width: slideWidth, height: galleryHeight }]}
                       >
-                        <Image
-                          source={{ uri: item }}
+                        <ProductImage
+                          uri={item}
                           style={{ width: imgWidth, height: imgHeight }}
                           contentFit="contain"
                           transition={200}
-                          cachePolicy="memory-disk"
                         />
                       </Pressable>
                     )}
@@ -346,27 +342,6 @@ export default function ProductDetailScreen() {
               </Pressable>
             </View>
           </View>
-
-          <View style={styles.secondaryActionsRow}>
-            <SecondaryButton
-              label={wishlisted ? 'Saved in Wishlist' : 'Save to Wishlist'}
-              onPress={() => toggleWishlist(product.id)}
-              style={{ flex: 1 }}
-              leftIcon={
-                <Icon
-                  name={wishlisted ? 'heart.fill' : 'heart'}
-                  size={16}
-                  color={wishlisted ? Palette.buttonPrimary : Palette.textPrimary}
-                />
-              }
-            />
-            <SecondaryButton
-              label="Add to Enquiry List"
-              onPress={handleAddToEnquiryList}
-              style={{ flex: 1 }}
-              leftIcon={<Icon name="plus" size={16} color={Palette.textPrimary} />}
-            />
-          </View>
         </View>
 
         {/* D. Technical Specifications */}
@@ -416,9 +391,9 @@ export default function ProductDetailScreen() {
                 <View key={rel.id} style={styles.relatedCardWrap}>
                   <ProductCard
                     product={rel}
-                    isWishlisted={isWishlisted(rel.id)}
+                    isInCart={isInCart(rel.id)}
                     onPress={() => router.push(`/product/${rel.id}`)}
-                    onToggleWishlist={() => toggleWishlist(rel.id)}
+                    onToggleCart={() => toggleQuickCart(rel)}
                   />
                 </View>
               ))}
@@ -428,13 +403,25 @@ export default function ProductDetailScreen() {
         </View>
       </ScrollView>
 
-      {/* G. Sticky Bottom WhatsApp Action */}
+      {/* G. Sticky Bottom Add to Cart & WhatsApp Enquiry */}
       <View style={styles.stickyFooter}>
-        <View style={isTablet ? { width: '100%', maxWidth: maxContentWidth, alignSelf: 'center' } : undefined}>
+        <View
+          style={[
+            styles.stickyRow,
+            isTablet && { width: '100%', maxWidth: maxContentWidth, alignSelf: 'center' },
+          ]}
+        >
+          <SecondaryButton
+            label={inCart ? 'Add More to Cart' : 'Add to Cart'}
+            onPress={handleAddToCart}
+            style={{ flex: 1 }}
+            leftIcon={<Icon name="cart" size={17} color={Palette.textPrimary} />}
+          />
           <PrimaryButton
-            label="Enquire via WhatsApp"
+            label="Enquire"
             onPress={() => openProductEnquiry(product, selectedVariant, quantity)}
-            leftIcon={<Icon name="whatsapp" size={18} color={Palette.buttonText} />}
+            style={{ flex: 1 }}
+            leftIcon={<Icon name="whatsapp" size={17} color={Palette.buttonText} />}
           />
         </View>
       </View>
@@ -455,8 +442,8 @@ export default function ProductDetailScreen() {
             <Icon name="close" size={22} color={Palette.buttonText} />
           </Pressable>
           {product.images[activeImageIndex] && (
-            <Image
-              source={{ uri: product.images[activeImageIndex] }}
+            <ProductImage
+              uri={product.images[activeImageIndex]}
               style={{ width, height: Math.min(width * 1.1, 680) }}
               contentFit="contain"
             />
@@ -696,6 +683,10 @@ const styles = StyleSheet.create({
     borderTopColor: Palette.border,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
+  },
+  stickyRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
   },
   zoomModal: {
     flex: 1,

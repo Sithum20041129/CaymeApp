@@ -28,8 +28,8 @@ export default function SearchScreen() {
     recentSearches,
     addRecentSearch,
     clearRecentSearches,
-    isWishlisted,
-    toggleWishlist,
+    isInCart,
+    toggleQuickCart,
   } = useAppState();
 
   const [query, setQuery] = useState('');
@@ -141,12 +141,12 @@ export default function SearchScreen() {
             <View style={{ width: cardWidth }}>
               <ProductCard
                 product={item}
-                isWishlisted={isWishlisted(item.id)}
+                isInCart={isInCart(item.id)}
                 onPress={() => {
                   addRecentSearch(query);
                   router.push(`/product/${item.id}`);
                 }}
-                onToggleWishlist={() => toggleWishlist(item.id)}
+                onToggleCart={() => toggleQuickCart(item)}
               />
             </View>
           )}

@@ -15,12 +15,12 @@ export default function PrivacyPolicyScreen() {
       >
         <Text style={styles.heading}>Privacy Policy</Text>
         <Text style={styles.paragraph}>
-          {COMPANY_CONFIG.name} values your privacy. This mobile application is designed to let you browse lighting products, compare technical specifications, and initiate product enquiries without requiring account registration.
+          {COMPANY_CONFIG.name} values your privacy. This mobile application is designed to let you browse lighting products, review technical specifications, and initiate product enquiries without requiring account registration.
         </Text>
 
         <Text style={styles.subheading}>Information Stored Locally</Text>
         <Text style={styles.paragraph}>
-          Your saved wishlist items, comparison selections, multi-product enquiry list, and recent search terms are stored locally on your device using secure device storage. This data is not uploaded to any tracking or advertising server.
+          Your cart items and recent search terms are stored locally on your device using secure device storage. This data is not uploaded to any tracking or advertising server.
         </Text>
 
         <Text style={styles.subheading}>WhatsApp Enquiries</Text>

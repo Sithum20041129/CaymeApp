@@ -94,6 +94,7 @@ export interface EnquiryItem {
   product: CatalogProduct;
   selectedVariant?: ProductVariant;
   quantity: number;
+  includedInEnquiry?: boolean;
 }
 
 export type SortOption = 'newest' | 'name-asc' | 'name-desc';

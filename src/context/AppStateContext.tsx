@@ -7,57 +7,43 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { MAIN_CATEGORIES, SEED_PRODUCTS } from '@/data/catalog';
+import { SEED_PRODUCTS } from '@/data/catalog';
 import {
-  fetchCategoryImages,
   loadCachedCatalogue,
   syncLiveCatalogue,
 } from '@/services/catalogService';
 import {
   CatalogProduct,
-  CategoryItem,
   EMPTY_FILTERS,
   EnquiryItem,
   FilterState,
   ProductVariant,
   SortOption,
 } from '@/types/product';
-import { productMatchesCategory } from '@/utils/filterProducts';
 
-const WISHLIST_KEY = '@cayman_wishlist_v1';
-const COMPARE_KEY = '@cayman_compare_v1';
-const ENQUIRY_KEY = '@cayman_enquiry_v1';
+const CART_KEY = '@cayman_cart_v1';
 const RECENT_SEARCH_KEY = '@cayman_recent_searches_v1';
 
 interface AppStateContextValue {
   products: CatalogProduct[];
-  categories: CategoryItem[];
   isLoadingCatalogue: boolean;
   isOfflineFallback: boolean;
   refreshCatalogue: () => Promise<void>;
 
-  wishlistIds: string[];
-  wishlistProducts: CatalogProduct[];
-  isWishlisted: (productId: string) => boolean;
-  toggleWishlist: (productId: string) => void;
-  clearWishlist: () => void;
-
-  compareIds: string[];
-  compareProducts: CatalogProduct[];
-  isCompared: (productId: string) => boolean;
-  toggleCompare: (productId: string) => { added: boolean; limitReached?: boolean };
-  removeCompare: (productId: string) => void;
-  clearCompare: () => void;
-
-  enquiryItems: EnquiryItem[];
-  addToEnquiry: (
+  cartItems: EnquiryItem[];
+  cartCount: number;
+  isInCart: (productId: string) => boolean;
+  addToCart: (
     product: CatalogProduct,
     selectedVariant?: ProductVariant,
     quantity?: number
   ) => void;
-  removeFromEnquiry: (productId: string, itemNo?: string) => void;
-  updateEnquiryQty: (productId: string, itemNo: string | undefined, delta: number) => void;
-  clearEnquiry: () => void;
+  toggleQuickCart: (product: CatalogProduct) => void;
+  removeFromCart: (productId: string, itemNo?: string) => void;
+  updateCartQty: (productId: string, itemNo: string | undefined, delta: number) => void;
+  toggleCartItemEnquiry: (productId: string, itemNo?: string) => void;
+  toggleAllCartEnquiry: (included: boolean) => void;
+  clearCart: () => void;
 
   recentSearches: string[];
   addRecentSearch: (term: string) => void;
@@ -74,13 +60,10 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<CatalogProduct[]>(SEED_PRODUCTS);
-  const [categoryImageMap, setCategoryImageMap] = useState<Record<string, string>>({});
   const [isLoadingCatalogue, setIsLoadingCatalogue] = useState(true);
   const [isOfflineFallback, setIsOfflineFallback] = useState(false);
 
-  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
-  const [compareIds, setCompareIds] = useState<string[]>([]);
-  const [enquiryItems, setEnquiryItems] = useState<EnquiryItem[]>([]);
+  const [cartItems, setCartItems] = useState<EnquiryItem[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
@@ -91,20 +74,23 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
     async function hydrate() {
       try {
-        const [cachedProds, wishRaw, compRaw, enqRaw, searchRaw] =
-          await Promise.all([
-            loadCachedCatalogue(),
-            AsyncStorage.getItem(WISHLIST_KEY),
-            AsyncStorage.getItem(COMPARE_KEY),
-            AsyncStorage.getItem(ENQUIRY_KEY),
-            AsyncStorage.getItem(RECENT_SEARCH_KEY),
-          ]);
+        const [cachedProds, cartRaw, searchRaw] = await Promise.all([
+          loadCachedCatalogue(),
+          AsyncStorage.getItem(CART_KEY),
+          AsyncStorage.getItem(RECENT_SEARCH_KEY),
+        ]);
 
         if (!mounted) return;
         setProducts(cachedProds);
-        if (wishRaw) setWishlistIds(JSON.parse(wishRaw));
-        if (compRaw) setCompareIds(JSON.parse(compRaw));
-        if (enqRaw) setEnquiryItems(JSON.parse(enqRaw));
+        if (cartRaw) {
+          const parsed = JSON.parse(cartRaw) as EnquiryItem[];
+          setCartItems(
+            parsed.map((item) => ({
+              ...item,
+              includedInEnquiry: item.includedInEnquiry ?? true,
+            }))
+          );
+        }
         if (searchRaw) setRecentSearches(JSON.parse(searchRaw));
       } catch {
         // Ignore hydration errors and keep defaults
@@ -112,16 +98,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         if (mounted) setIsLoadingCatalogue(false);
       }
 
-      const [synced, liveCategoryImages] = await Promise.all([
-        syncLiveCatalogue(),
-        fetchCategoryImages(),
-      ]);
+      const synced = await syncLiveCatalogue();
       if (mounted) {
         setProducts(synced.products);
         setIsOfflineFallback(!synced.fromNetwork);
-        if (Object.keys(liveCategoryImages).length > 0) {
-          setCategoryImageMap(liveCategoryImages);
-        }
       }
     }
 
@@ -133,114 +113,29 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const refreshCatalogue = useCallback(async () => {
     setIsLoadingCatalogue(true);
-    const [synced, liveCategoryImages] = await Promise.all([
-      syncLiveCatalogue(),
-      fetchCategoryImages(),
-    ]);
+    const synced = await syncLiveCatalogue();
     setProducts(synced.products);
     setIsOfflineFallback(!synced.fromNetwork);
-    if (Object.keys(liveCategoryImages).length > 0) {
-      setCategoryImageMap(liveCategoryImages);
-    }
     setIsLoadingCatalogue(false);
   }, []);
 
-  const categories = useMemo<CategoryItem[]>(
-    () =>
-      MAIN_CATEGORIES.map((cat) => {
-        const fromApi = categoryImageMap[cat.slug];
-        const fromProduct = products.find(
-          (p) => productMatchesCategory(p, cat.name) && p.images[0]
-        )?.images[0];
-        return {
-          ...cat,
-          imageUrl: fromApi || cat.imageUrl || fromProduct,
-        };
-      }),
-    [categoryImageMap, products]
+  const isInCart = useCallback(
+    (productId: string) => cartItems.some((item) => item.product.id === productId),
+    [cartItems]
   );
 
-  const toggleWishlist = useCallback((productId: string) => {
-    setWishlistIds((prev) => {
-      const exists = prev.includes(productId);
-      const next = exists
-        ? prev.filter((id) => id !== productId)
-        : [productId, ...prev];
-      AsyncStorage.setItem(WISHLIST_KEY, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, []);
-
-  const clearWishlist = useCallback(() => {
-    setWishlistIds([]);
-    AsyncStorage.removeItem(WISHLIST_KEY).catch(() => {});
-  }, []);
-
-  const isWishlisted = useCallback(
-    (productId: string) => wishlistIds.includes(productId),
-    [wishlistIds]
+  const cartCount = useMemo(
+    () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
+    [cartItems]
   );
 
-  const wishlistProducts = useMemo(
-    () =>
-      wishlistIds
-        .map((id) => products.find((p) => p.id === id))
-        .filter((p): p is CatalogProduct => Boolean(p)),
-    [wishlistIds, products]
-  );
-
-  const toggleCompare = useCallback(
-    (productId: string): { added: boolean; limitReached?: boolean } => {
-      if (compareIds.includes(productId)) {
-        const next = compareIds.filter((id) => id !== productId);
-        setCompareIds(next);
-        AsyncStorage.setItem(COMPARE_KEY, JSON.stringify(next)).catch(() => {});
-        return { added: false };
-      }
-      if (compareIds.length >= 4) {
-        return { added: false, limitReached: true };
-      }
-      const next = [...compareIds, productId];
-      setCompareIds(next);
-      AsyncStorage.setItem(COMPARE_KEY, JSON.stringify(next)).catch(() => {});
-      return { added: true };
-    },
-    [compareIds]
-  );
-
-  const removeCompare = useCallback((productId: string) => {
-    setCompareIds((prev) => {
-      const next = prev.filter((id) => id !== productId);
-      AsyncStorage.setItem(COMPARE_KEY, JSON.stringify(next)).catch(() => {});
-      return next;
-    });
-  }, []);
-
-  const clearCompare = useCallback(() => {
-    setCompareIds([]);
-    AsyncStorage.removeItem(COMPARE_KEY).catch(() => {});
-  }, []);
-
-  const isCompared = useCallback(
-    (productId: string) => compareIds.includes(productId),
-    [compareIds]
-  );
-
-  const compareProducts = useMemo(
-    () =>
-      compareIds
-        .map((id) => products.find((p) => p.id === id))
-        .filter((p): p is CatalogProduct => Boolean(p)),
-    [compareIds, products]
-  );
-
-  const addToEnquiry = useCallback(
+  const addToCart = useCallback(
     (
       product: CatalogProduct,
       selectedVariant?: ProductVariant,
       quantity = 1
     ) => {
-      setEnquiryItems((prev) => {
+      setCartItems((prev) => {
         const itemNo = selectedVariant?.itemNo;
         const idx = prev.findIndex(
           (item) =>
@@ -250,21 +145,54 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         let next: EnquiryItem[];
         if (idx >= 0) {
           next = prev.map((item, i) =>
-            i === idx ? { ...item, quantity: item.quantity + quantity } : item
+            i === idx
+              ? {
+                  ...item,
+                  quantity: item.quantity + quantity,
+                  includedInEnquiry: true,
+                }
+              : item
           );
         } else {
-          next = [...prev, { product, selectedVariant, quantity }];
+          next = [
+            ...prev,
+            {
+              product,
+              selectedVariant,
+              quantity,
+              includedInEnquiry: true,
+            },
+          ];
         }
-        AsyncStorage.setItem(ENQUIRY_KEY, JSON.stringify(next)).catch(() => {});
+        AsyncStorage.setItem(CART_KEY, JSON.stringify(next)).catch(() => {});
         return next;
       });
     },
     []
   );
 
-  const removeFromEnquiry = useCallback(
+  const toggleQuickCart = useCallback((product: CatalogProduct) => {
+    setCartItems((prev) => {
+      const exists = prev.some((item) => item.product.id === product.id);
+      const next = exists
+        ? prev.filter((item) => item.product.id !== product.id)
+        : [
+            ...prev,
+            {
+              product,
+              selectedVariant: product.variants[0],
+              quantity: 1,
+              includedInEnquiry: true,
+            },
+          ];
+      AsyncStorage.setItem(CART_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const removeFromCart = useCallback(
     (productId: string, itemNo?: string) => {
-      setEnquiryItems((prev) => {
+      setCartItems((prev) => {
         const next = prev.filter(
           (item) =>
             !(
@@ -272,16 +200,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               item.selectedVariant?.itemNo === itemNo
             )
         );
-        AsyncStorage.setItem(ENQUIRY_KEY, JSON.stringify(next)).catch(() => {});
+        AsyncStorage.setItem(CART_KEY, JSON.stringify(next)).catch(() => {});
         return next;
       });
     },
     []
   );
 
-  const updateEnquiryQty = useCallback(
+  const updateCartQty = useCallback(
     (productId: string, itemNo: string | undefined, delta: number) => {
-      setEnquiryItems((prev) => {
+      setCartItems((prev) => {
         const next = prev
           .map((item) => {
             if (
@@ -293,16 +221,49 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             return item;
           })
           .filter((item) => item.quantity > 0);
-        AsyncStorage.setItem(ENQUIRY_KEY, JSON.stringify(next)).catch(() => {});
+        AsyncStorage.setItem(CART_KEY, JSON.stringify(next)).catch(() => {});
         return next;
       });
     },
     []
   );
 
-  const clearEnquiry = useCallback(() => {
-    setEnquiryItems([]);
-    AsyncStorage.removeItem(ENQUIRY_KEY).catch(() => {});
+  const toggleCartItemEnquiry = useCallback(
+    (productId: string, itemNo?: string) => {
+      setCartItems((prev) => {
+        const next = prev.map((item) => {
+          if (
+            item.product.id === productId &&
+            item.selectedVariant?.itemNo === itemNo
+          ) {
+            return {
+              ...item,
+              includedInEnquiry: !(item.includedInEnquiry ?? true),
+            };
+          }
+          return item;
+        });
+        AsyncStorage.setItem(CART_KEY, JSON.stringify(next)).catch(() => {});
+        return next;
+      });
+    },
+    []
+  );
+
+  const toggleAllCartEnquiry = useCallback((included: boolean) => {
+    setCartItems((prev) => {
+      const next = prev.map((item) => ({
+        ...item,
+        includedInEnquiry: included,
+      }));
+      AsyncStorage.setItem(CART_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCartItems([]);
+    AsyncStorage.removeItem(CART_KEY).catch(() => {});
   }, []);
 
   const addRecentSearch = useCallback((term: string) => {
@@ -329,26 +290,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppStateContextValue>(
     () => ({
       products,
-      categories,
       isLoadingCatalogue,
       isOfflineFallback,
       refreshCatalogue,
-      wishlistIds,
-      wishlistProducts,
-      isWishlisted,
-      toggleWishlist,
-      clearWishlist,
-      compareIds,
-      compareProducts,
-      isCompared,
-      toggleCompare,
-      removeCompare,
-      clearCompare,
-      enquiryItems,
-      addToEnquiry,
-      removeFromEnquiry,
-      updateEnquiryQty,
-      clearEnquiry,
+      cartItems,
+      cartCount,
+      isInCart,
+      addToCart,
+      toggleQuickCart,
+      removeFromCart,
+      updateCartQty,
+      toggleCartItemEnquiry,
+      toggleAllCartEnquiry,
+      clearCart,
       recentSearches,
       addRecentSearch,
       clearRecentSearches,
@@ -360,26 +314,19 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       products,
-      categories,
       isLoadingCatalogue,
       isOfflineFallback,
       refreshCatalogue,
-      wishlistIds,
-      wishlistProducts,
-      isWishlisted,
-      toggleWishlist,
-      clearWishlist,
-      compareIds,
-      compareProducts,
-      isCompared,
-      toggleCompare,
-      removeCompare,
-      clearCompare,
-      enquiryItems,
-      addToEnquiry,
-      removeFromEnquiry,
-      updateEnquiryQty,
-      clearEnquiry,
+      cartItems,
+      cartCount,
+      isInCart,
+      addToCart,
+      toggleQuickCart,
+      removeFromCart,
+      updateCartQty,
+      toggleCartItemEnquiry,
+      toggleAllCartEnquiry,
+      clearCart,
       recentSearches,
       addRecentSearch,
       clearRecentSearches,

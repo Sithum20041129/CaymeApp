@@ -5,6 +5,7 @@ import { Platform, Text, View } from 'react-native';
 export type AppIconName =
   | 'home'
   | 'grid'
+  | 'cart'
   | 'heart'
   | 'heart.fill'
   | 'projects'
@@ -35,6 +36,7 @@ const SYMBOL_MAP: Record<
 > = {
   home: { ios: 'house', android: 'home', fallback: '⌂' },
   grid: { ios: 'square.grid.2x2', android: 'grid_view', fallback: '⊞' },
+  cart: { ios: 'cart', android: 'shopping_cart', fallback: '🛒' },
   heart: { ios: 'heart', android: 'favorite_border', fallback: '♡\uFE0E' },
   'heart.fill': { ios: 'heart.fill', android: 'favorite', fallback: '♥\uFE0E' },
   projects: { ios: 'photo.on.rectangle', android: 'collections', fallback: '◫' },
