@@ -20,11 +20,12 @@ import { Icon } from '@/components/ui/Icon';
 import { ProductCard } from '@/components/ui/ProductCard';
 import { ProductImage } from '@/components/ui/ProductImage';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { EmptyState } from '@/components/ui/StateViews';
+import { EmptyState, LoadingGrid } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
 import { useResponsive } from '@/hooks/useResponsive';
+import { fetchProductById } from '@/services/catalogService';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
-import { ProductSpecifications } from '@/types/product';
+import { CatalogProduct, ProductSpecifications } from '@/types/product';
 import { SPEC_LABELS } from '@/utils/filterProducts';
 import { openProductEnquiry } from '@/utils/whatsapp';
 
@@ -35,6 +36,8 @@ export default function ProductDetailScreen() {
   const galleryHeight = isTablet ? Math.min(width * 0.52, 460) : width * 0.9;
   const {
     products,
+    getProductById,
+    registerProducts,
     isInCart,
     addToCart,
     toggleQuickCart,
@@ -43,10 +46,45 @@ export default function ProductDetailScreen() {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const galleryRef = useRef<React.ComponentRef<typeof FlatList<string>>>(null);
 
-  const product = useMemo(
-    () => products.find((p) => p.id === id || p.slug === id),
-    [products, id]
+  const cachedProduct = useMemo(
+    () => (id ? getProductById(id) : undefined),
+    [getProductById, id]
   );
+
+  const [fetchedState, setFetchedState] = useState<{
+    id: string;
+    product: CatalogProduct | null;
+  }>({ id: '', product: null });
+
+  useEffect(() => {
+    if (!id || cachedProduct) {
+      return;
+    }
+
+    const controller = new AbortController();
+    fetchProductById(id, controller.signal)
+      .then((loaded) => {
+        if (controller.signal.aborted) return;
+        if (loaded) {
+          registerProducts([loaded]);
+        }
+        setFetchedState({ id, product: loaded });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setFetchedState({ id, product: null });
+        }
+      });
+
+    return () => controller.abort();
+  }, [id, cachedProduct, registerProducts]);
+
+  const isLoadingProduct = Boolean(
+    id && !cachedProduct && fetchedState.id !== id
+  );
+  const product =
+    cachedProduct ??
+    (fetchedState.id === id ? fetchedState.product ?? undefined : undefined);
 
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
@@ -109,13 +147,17 @@ export default function ProductDetailScreen() {
     return (
       <View style={styles.screen}>
         <ScreenHeader title="Product" />
-        <EmptyState
-          icon="info"
-          title="Product not found"
-          message="This product may have been removed or is unavailable."
-          actionLabel="Back to Catalogue"
-          onAction={() => router.replace('/(tabs)/products')}
-        />
+        {isLoadingProduct ? (
+          <LoadingGrid count={2} />
+        ) : (
+          <EmptyState
+            icon="info"
+            title="Product not found"
+            message="This product may have been removed or is unavailable."
+            actionLabel="Back to Catalogue"
+            onAction={() => router.replace('/(tabs)/products')}
+          />
+        )}
       </View>
     );
   }

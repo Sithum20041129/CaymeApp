@@ -3,17 +3,22 @@ import React, { useMemo } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { ProductCard } from '@/components/ui/ProductCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { EmptyState } from '@/components/ui/StateViews';
+import {
+  EmptyState,
+  LoadingGrid,
+  PaginationFooter,
+} from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
 import { MAIN_CATEGORIES } from '@/data/catalog';
+import { usePaginatedProducts } from '@/hooks/usePaginatedProducts';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Spacing, Typography } from '@/theme/tokens';
-import { productMatchesCategory } from '@/utils/filterProducts';
+import { EMPTY_FILTERS, FilterState } from '@/types/product';
 
 export default function CategoryScreen() {
   const { slug, name } = useLocalSearchParams<{ slug: string; name?: string }>();
   const { numColumns, isTablet, maxContentWidth } = useResponsive();
-  const { products, isInCart, toggleQuickCart } = useAppState();
+  const { isInCart, toggleQuickCart } = useAppState();
   const cardWidth =
     numColumns === 4 ? '23.8%' : numColumns === 3 ? '32%' : '48.5%';
 
@@ -24,24 +29,45 @@ export default function CategoryScreen() {
 
   const displayName = name || categoryInfo?.name || slug || 'Category';
 
-  const items = useMemo(
-    () =>
-      products.filter(
-        (p) =>
-          productMatchesCategory(p, displayName) ||
-          (slug ? productMatchesCategory(p, slug.replace(/-/g, ' ')) : false)
-      ),
-    [products, displayName, slug]
+  const categoryFilters = useMemo<FilterState>(
+    () => ({
+      ...EMPTY_FILTERS,
+      categories: [displayName],
+    }),
+    [displayName]
   );
+
+  const {
+    items,
+    total,
+    hasMore,
+    isLoading,
+    isLoadingMore,
+    isRefreshing,
+    loadMore,
+    refresh,
+  } = usePaginatedProducts({
+    filters: categoryFilters,
+    sortBy: 'newest',
+    enabled: true,
+  });
+
+  const countDisplay = total ?? items.length;
 
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title={displayName}
-        subtitle={`${items.length} ${items.length === 1 ? 'product' : 'products'}`}
+        subtitle={
+          isLoading && items.length === 0
+            ? 'Loading products...'
+            : `${countDisplay} ${countDisplay === 1 ? 'product' : 'products'}`
+        }
       />
 
-      {items.length === 0 ? (
+      {isLoading && items.length === 0 ? (
+        <LoadingGrid count={6} />
+      ) : items.length === 0 ? (
         <EmptyState
           icon="grid"
           title="No products in this category"
@@ -61,10 +87,22 @@ export default function CategoryScreen() {
           ]}
           columnWrapperStyle={styles.columnWrapper}
           showsVerticalScrollIndicator={false}
+          refreshing={isRefreshing}
+          onRefresh={refresh}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
           ListHeaderComponent={
             categoryInfo?.description ? (
               <Text style={styles.description}>{categoryInfo.description}</Text>
             ) : undefined
+          }
+          ListFooterComponent={
+            <PaginationFooter
+              isLoadingMore={isLoadingMore}
+              hasMore={hasMore}
+              loadedCount={items.length}
+              totalCount={total}
+            />
           }
           renderItem={({ item }) => (
             <View style={{ width: cardWidth }}>

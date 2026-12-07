@@ -5,12 +5,18 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { SEED_PRODUCTS } from '@/data/catalog';
 import {
+  cacheDefaultCatalogue,
+  DEFAULT_PAGE_SIZE,
+  fetchFilterMetadata,
+  fetchProductsPage,
+  FilterMetadata,
   loadCachedCatalogue,
-  syncLiveCatalogue,
+  loadCachedFilterMetadata,
 } from '@/services/catalogService';
 import {
   CatalogProduct,
@@ -24,11 +30,35 @@ import {
 const CART_KEY = '@cayman_cart_v1';
 const RECENT_SEARCH_KEY = '@cayman_recent_searches_v1';
 
+function mergeUniqueProducts(
+  existing: CatalogProduct[],
+  incoming: CatalogProduct[]
+): CatalogProduct[] {
+  if (incoming.length === 0) return existing;
+  const seen = new Set(existing.map((p) => p.id));
+  const merged = [...existing];
+  for (const item of incoming) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 interface AppStateContextValue {
   products: CatalogProduct[];
+  totalProducts: number | null;
+  hasMoreProducts: boolean;
   isLoadingCatalogue: boolean;
+  isLoadingMore: boolean;
   isOfflineFallback: boolean;
   refreshCatalogue: () => Promise<void>;
+  loadMoreProducts: () => Promise<void>;
+
+  filterMetadata: FilterMetadata | null;
+  registerProducts: (items: CatalogProduct[]) => void;
+  getProductById: (idOrSlug: string) => CatalogProduct | undefined;
 
   cartItems: EnquiryItem[];
   cartCount: number;
@@ -40,7 +70,11 @@ interface AppStateContextValue {
   ) => void;
   toggleQuickCart: (product: CatalogProduct) => void;
   removeFromCart: (productId: string, itemNo?: string) => void;
-  updateCartQty: (productId: string, itemNo: string | undefined, delta: number) => void;
+  updateCartQty: (
+    productId: string,
+    itemNo: string | undefined,
+    delta: number
+  ) => void;
   toggleCartItemEnquiry: (productId: string, itemNo?: string) => void;
   toggleAllCartEnquiry: (included: boolean) => void;
   clearCart: () => void;
@@ -60,8 +94,14 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<CatalogProduct[]>(SEED_PRODUCTS);
+  const [totalProducts, setTotalProducts] = useState<number | null>(null);
+  const [hasMoreProducts, setHasMoreProducts] = useState(false);
   const [isLoadingCatalogue, setIsLoadingCatalogue] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isOfflineFallback, setIsOfflineFallback] = useState(false);
+  const [filterMetadata, setFilterMetadata] = useState<FilterMetadata | null>(
+    null
+  );
 
   const [cartItems, setCartItems] = useState<EnquiryItem[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -69,19 +109,61 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [sortBy, setSortBy] = useState<SortOption>('newest');
 
+  const currentPageRef = useRef(0);
+  const hasMoreRef = useRef(false);
+  const isLoadingMoreRef = useRef(false);
+  const isOfflineRef = useRef(false);
+  const productRegistryRef = useRef<Map<string, CatalogProduct>>(new Map());
+
+  // Seed registry with bundled products as a baseline lookup
+  useEffect(() => {
+    for (const p of SEED_PRODUCTS) {
+      productRegistryRef.current.set(p.id, p);
+      if (p.slug) productRegistryRef.current.set(p.slug, p);
+    }
+  }, []);
+
+  const registerProducts = useCallback((items: CatalogProduct[]) => {
+    for (const p of items) {
+      productRegistryRef.current.set(p.id, p);
+      if (p.slug) productRegistryRef.current.set(p.slug, p);
+    }
+  }, []);
+
+  const getProductById = useCallback(
+    (idOrSlug: string): CatalogProduct | undefined => {
+      if (!idOrSlug) return undefined;
+      return (
+        productRegistryRef.current.get(idOrSlug) ??
+        products.find((p) => p.id === idOrSlug || p.slug === idOrSlug)
+      );
+    },
+    [products]
+  );
+
   useEffect(() => {
     let mounted = true;
+    const controller = new AbortController();
 
     async function hydrate() {
+      let fallbackProds: CatalogProduct[] = SEED_PRODUCTS;
       try {
-        const [cachedProds, cartRaw, searchRaw] = await Promise.all([
-          loadCachedCatalogue(),
-          AsyncStorage.getItem(CART_KEY),
-          AsyncStorage.getItem(RECENT_SEARCH_KEY),
-        ]);
+        const [cachedProds, cachedMeta, cartRaw, searchRaw] = await Promise.all(
+          [
+            loadCachedCatalogue(),
+            loadCachedFilterMetadata(),
+            AsyncStorage.getItem(CART_KEY),
+            AsyncStorage.getItem(RECENT_SEARCH_KEY),
+          ]
+        );
 
         if (!mounted) return;
+        fallbackProds = cachedProds;
+        registerProducts(cachedProds);
         setProducts(cachedProds);
+        if (cachedMeta) {
+          setFilterMetadata(cachedMeta);
+        }
         if (cartRaw) {
           const parsed = JSON.parse(cartRaw) as EnquiryItem[];
           setCartItems(
@@ -94,33 +176,137 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         if (searchRaw) setRecentSearches(JSON.parse(searchRaw));
       } catch {
         // Ignore hydration errors and keep defaults
-      } finally {
-        if (mounted) setIsLoadingCatalogue(false);
       }
 
-      const synced = await syncLiveCatalogue();
-      if (mounted) {
-        setProducts(synced.products);
-        setIsOfflineFallback(!synced.fromNetwork);
+      // Fetch first page of live products and full filter metadata from Cloudflare backend
+      const [pageResult, metaResult] = await Promise.allSettled([
+        fetchProductsPage(
+          { page: 1, perPage: DEFAULT_PAGE_SIZE },
+          controller.signal
+        ),
+        fetchFilterMetadata(controller.signal),
+      ]);
+
+      if (!mounted) return;
+
+      if (metaResult.status === 'fulfilled' && metaResult.value) {
+        setFilterMetadata(metaResult.value);
       }
+
+      if (pageResult.status === 'fulfilled') {
+        const res = pageResult.value;
+        registerProducts(res.products);
+        setProducts(res.products);
+        setTotalProducts(res.total);
+        currentPageRef.current = res.page;
+        hasMoreRef.current = res.hasMore;
+        setHasMoreProducts(res.hasMore);
+        isOfflineRef.current = false;
+        setIsOfflineFallback(false);
+        cacheDefaultCatalogue(res.products).catch(() => {});
+      } else {
+        setProducts(fallbackProds);
+        setTotalProducts(fallbackProds.length);
+        currentPageRef.current = 1;
+        hasMoreRef.current = false;
+        setHasMoreProducts(false);
+        isOfflineRef.current = true;
+        setIsOfflineFallback(true);
+      }
+
+      setIsLoadingCatalogue(false);
     }
 
     hydrate();
     return () => {
       mounted = false;
+      controller.abort();
     };
-  }, []);
+  }, [registerProducts]);
 
   const refreshCatalogue = useCallback(async () => {
     setIsLoadingCatalogue(true);
-    const synced = await syncLiveCatalogue();
-    setProducts(synced.products);
-    setIsOfflineFallback(!synced.fromNetwork);
+    isLoadingMoreRef.current = false;
+    setIsLoadingMore(false);
+
+    const [pageResult, metaResult] = await Promise.allSettled([
+      fetchProductsPage({ page: 1, perPage: DEFAULT_PAGE_SIZE }),
+      fetchFilterMetadata(),
+    ]);
+
+    if (metaResult.status === 'fulfilled' && metaResult.value) {
+      setFilterMetadata(metaResult.value);
+    }
+
+    if (pageResult.status === 'fulfilled') {
+      const res = pageResult.value;
+      registerProducts(res.products);
+      setProducts(res.products);
+      setTotalProducts(res.total);
+      currentPageRef.current = res.page;
+      hasMoreRef.current = res.hasMore;
+      setHasMoreProducts(res.hasMore);
+      isOfflineRef.current = false;
+      setIsOfflineFallback(false);
+      cacheDefaultCatalogue(res.products).catch(() => {});
+    } else {
+      const cached = await loadCachedCatalogue();
+      registerProducts(cached);
+      setProducts(cached);
+      setTotalProducts(cached.length);
+      currentPageRef.current = 1;
+      hasMoreRef.current = false;
+      setHasMoreProducts(false);
+      isOfflineRef.current = true;
+      setIsOfflineFallback(true);
+    }
+
     setIsLoadingCatalogue(false);
-  }, []);
+  }, [registerProducts]);
+
+  const loadMoreProducts = useCallback(async () => {
+    if (
+      isLoadingMoreRef.current ||
+      !hasMoreRef.current ||
+      isOfflineRef.current
+    ) {
+      return;
+    }
+
+    const nextPage = currentPageRef.current + 1;
+    isLoadingMoreRef.current = true;
+    setIsLoadingMore(true);
+
+    try {
+      const res = await fetchProductsPage({
+        page: nextPage,
+        perPage: DEFAULT_PAGE_SIZE,
+      });
+      registerProducts(res.products);
+
+      if (res.products.length === 0) {
+        hasMoreRef.current = false;
+        setHasMoreProducts(false);
+      } else {
+        setProducts((prev) => mergeUniqueProducts(prev, res.products));
+        currentPageRef.current = res.page;
+        if (res.total !== null) {
+          setTotalProducts(res.total);
+        }
+        hasMoreRef.current = res.hasMore;
+        setHasMoreProducts(res.hasMore);
+      }
+    } catch {
+      // Keep already-loaded pages; user can scroll again to retry
+    } finally {
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
+    }
+  }, [registerProducts]);
 
   const isInCart = useCallback(
-    (productId: string) => cartItems.some((item) => item.product.id === productId),
+    (productId: string) =>
+      cartItems.some((item) => item.product.id === productId),
     [cartItems]
   );
 
@@ -290,9 +476,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppStateContextValue>(
     () => ({
       products,
+      totalProducts,
+      hasMoreProducts,
       isLoadingCatalogue,
+      isLoadingMore,
       isOfflineFallback,
       refreshCatalogue,
+      loadMoreProducts,
+      filterMetadata,
+      registerProducts,
+      getProductById,
       cartItems,
       cartCount,
       isInCart,
@@ -314,9 +507,16 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       products,
+      totalProducts,
+      hasMoreProducts,
       isLoadingCatalogue,
+      isLoadingMore,
       isOfflineFallback,
       refreshCatalogue,
+      loadMoreProducts,
+      filterMetadata,
+      registerProducts,
+      getProductById,
       cartItems,
       cartCount,
       isInCart,

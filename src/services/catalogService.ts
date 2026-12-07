@@ -1,19 +1,60 @@
 import { SEED_PRODUCTS } from '@/data/catalog';
-import { BrandName, CatalogProduct, ProductVariant } from '@/types/product';
+import {
+  BrandName,
+  CatalogProduct,
+  FilterState,
+  ProductVariant,
+  SortOption,
+} from '@/types/product';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Platform } from 'react-native';
 
-const CACHE_KEY = '@cayman_catalogue_cache_v1';
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL;
+const CACHE_KEY = '@cayman_catalogue_cache_v2';
+const FILTER_META_CACHE_KEY = '@cayman_filter_meta_v1';
+const BASE_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
+
+export const DEFAULT_PAGE_SIZE = 20;
 
 interface RawWooProduct {
   id: number;
   name: string;
   slug: string;
-  permalink: string;
+  permalink?: string;
   description: string;
   images: { id: number; src: string; alt: string }[];
-  categories: { id: number; name: string }[];
+  categories: { id: number; name: string; slug?: string }[];
+}
+
+export interface ProductsQuery {
+  page?: number;
+  perPage?: number;
+  search?: string;
+  sortBy?: SortOption;
+  filters?: Partial<FilterState>;
+}
+
+export interface PaginatedProductsResult {
+  products: CatalogProduct[];
+  page: number;
+  perPage: number;
+  total: number | null;
+  totalPages: number | null;
+  hasMore: boolean;
+  fromNetwork: boolean;
+}
+
+export interface FilterOptionsMetadata {
+  categories: string[];
+  brands: BrandName[];
+  productTypes: string[];
+  powers: string[];
+  colorTemperatures: string[];
+  voltages: string[];
+}
+
+export interface FilterMetadata {
+  totalProducts: number;
+  brandSubcategories: Record<BrandName, string[]>;
+  options: FilterOptionsMetadata;
 }
 
 function stripHtml(value: string): string {
@@ -89,15 +130,20 @@ function parseVariantsFromHtml(html: string): ProductVariant[] {
   return variants;
 }
 
-function detectBrand(categories: string[]): BrandName {
-  const lower = categories.map((c) => c.toLowerCase());
-  if (lower.some((c) => c.includes('hyundai'))) return 'Hyundai Lighting';
-  if (lower.some((c) => c.includes('luceva'))) return 'Luceva';
+function detectBrand(
+  categories: { name: string; slug?: string }[]
+): BrandName {
+  const combined = categories.map((c) =>
+    `${c.name ?? ''} ${c.slug ?? ''}`.toLowerCase()
+  );
+  if (combined.some((c) => c.includes('hyundai'))) return 'Hyundai Lighting';
+  if (combined.some((c) => c.includes('luceva'))) return 'Luceva';
   return 'Cayman Newlight';
 }
 
 export function mapRawProduct(raw: RawWooProduct): CatalogProduct {
-  const categories = (raw.categories ?? []).map((c) => stripHtml(c.name));
+  const rawCats = raw.categories ?? [];
+  const categories = rawCats.map((c) => stripHtml(c.name));
   const variants = parseVariantsFromHtml(raw.description ?? '');
   const first = variants[0] ?? {};
 
@@ -106,7 +152,7 @@ export function mapRawProduct(raw: RawWooProduct): CatalogProduct {
     slug: raw.slug,
     productName: stripHtml(raw.name),
     productCode: stripHtml(raw.name),
-    brand: detectBrand(categories),
+    brand: detectBrand(rawCats),
     categories,
     description: '',
     images: (raw.images ?? []).map((img) => img.src).filter(Boolean),
@@ -130,7 +176,7 @@ export function mapRawProduct(raw: RawWooProduct): CatalogProduct {
       operatingTemperature: first.operatingTemperature,
       tapeLength: first.tapeLength,
     },
-    sourceUrl: raw.permalink,
+    sourceUrl: raw.permalink ?? '',
   };
 }
 
@@ -149,44 +195,213 @@ export async function loadCachedCatalogue(): Promise<CatalogProduct[]> {
   return SEED_PRODUCTS;
 }
 
-export async function syncLiveCatalogue(): Promise<{
-  products: CatalogProduct[];
-  fromNetwork: boolean;
-}> {
-  // On web, caymelighting.com does not send CORS headers for browser fetch().
-  // Use the bundled real catalogue cleanly on web without triggering Failed to fetch.
-  if (Platform.OS === 'web') {
-    return { products: SEED_PRODUCTS, fromNetwork: false };
+export async function cacheDefaultCatalogue(
+  products: CatalogProduct[]
+): Promise<void> {
+  if (products.length === 0) return;
+  try {
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(products));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function loadCachedFilterMetadata(): Promise<FilterMetadata | null> {
+  try {
+    const raw = await AsyncStorage.getItem(FILTER_META_CACHE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as FilterMetadata;
+    }
+  } catch {
+    // Ignore cache read error
+  }
+  return null;
+}
+
+function buildProductsUrl(query: ProductsQuery): string {
+  const page = Math.max(1, query.page ?? 1);
+  const perPage = Math.min(Math.max(1, query.perPage ?? DEFAULT_PAGE_SIZE), 100);
+  const params = new URLSearchParams();
+  params.set('page', String(page));
+  params.set('per_page', String(perPage));
+
+  if (query.sortBy && query.sortBy !== 'newest') {
+    params.set('sort', query.sortBy);
+  }
+  if (query.search && query.search.trim()) {
+    params.set('search', query.search.trim());
+  }
+
+  const f = query.filters;
+  if (f?.brands && f.brands.length > 0) {
+    params.set('brand', f.brands.join(','));
+  }
+  if (f?.categories && f.categories.length > 0) {
+    params.set('category', f.categories.join(','));
+  }
+  if (f?.productTypes && f.productTypes.length > 0) {
+    params.set('product_type', f.productTypes.join(','));
+  }
+  if (f?.powers && f.powers.length > 0) {
+    params.set('power', f.powers.join(','));
+  }
+  if (f?.colorTemperatures && f.colorTemperatures.length > 0) {
+    params.set('cct', f.colorTemperatures.join(','));
+  }
+  if (f?.voltages && f.voltages.length > 0) {
+    params.set('voltage', f.voltages.join(','));
+  }
+
+  return `${BASE_URL}/api/products?${params.toString()}`;
+}
+
+function parseOptionalInt(value: string | null): number | null {
+  if (!value || !/^\d+$/.test(value.trim())) return null;
+  return Number.parseInt(value.trim(), 10);
+}
+
+/**
+ * Fetch a single page of products from the Cloudflare backend (`cayme-api`),
+ * supporting pagination, sorting, search, and backend filtering.
+ */
+export async function fetchProductsPage(
+  query: ProductsQuery = {},
+  externalSignal?: AbortSignal
+): Promise<PaginatedProductsResult> {
+  const page = Math.max(1, query.page ?? 1);
+  const perPage = Math.min(Math.max(1, query.perPage ?? DEFAULT_PAGE_SIZE), 100);
+
+  if (!BASE_URL) {
+    throw new Error('EXPO_PUBLIC_API_URL is not configured');
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = 15000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(`${BASE_URL}/api/products?per_page=40&page=1`, {
+    const res = await fetch(buildProductsUrl(query), {
       signal: controller.signal,
     });
-    clearTimeout(timer);
 
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}`);
     }
 
     const rawList = (await res.json()) as RawWooProduct[];
-    const liveMapped = rawList.map(mapRawProduct);
+    const products = Array.isArray(rawList) ? rawList.map(mapRawProduct) : [];
 
-    // Merge live products with seed products so all 3 brands remain rich
-    const mergedMap = new Map<string, CatalogProduct>();
-    for (const p of liveMapped) mergedMap.set(p.id, p);
-    for (const p of SEED_PRODUCTS) {
-      if (!mergedMap.has(p.id)) mergedMap.set(p.id, p);
+    const total = parseOptionalInt(res.headers.get('X-WP-Total'));
+    const totalPages = parseOptionalInt(res.headers.get('X-WP-TotalPages'));
+
+    let hasMore: boolean;
+    if (totalPages !== null) {
+      hasMore = page < totalPages;
+    } else if (total !== null) {
+      hasMore = page * perPage < total;
+    } else {
+      hasMore = products.length >= perPage;
     }
 
-    const merged = Array.from(mergedMap.values());
-    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(merged));
-    return { products: merged, fromNetwork: true };
+    return {
+      products,
+      page,
+      perPage,
+      total,
+      totalPages,
+      hasMore,
+      fromNetwork: true,
+    };
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
+/** Fetch a single product directly from `cayme-api` by numeric ID. */
+export async function fetchProductById(
+  id: string,
+  externalSignal?: AbortSignal
+): Promise<CatalogProduct | null> {
+  if (!BASE_URL || !/^\d+$/.test(id)) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      return null;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(`${BASE_URL}/api/products/${id}`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const raw = (await res.json()) as RawWooProduct;
+    return mapRawProduct(raw);
   } catch {
-    const cached = await loadCachedCatalogue();
-    return { products: cached, fromNetwork: false };
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
+/** Fetch full-catalogue filter options & brand subcategories from `cayme-api`. */
+export async function fetchFilterMetadata(
+  externalSignal?: AbortSignal
+): Promise<FilterMetadata | null> {
+  if (!BASE_URL) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      return null;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(`${BASE_URL}/api/filters`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as FilterMetadata;
+    if (!data || !data.options || !data.brandSubcategories) return null;
+    AsyncStorage.setItem(FILTER_META_CACHE_KEY, JSON.stringify(data)).catch(
+      () => {}
+    );
+    return data;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 }
 
@@ -197,13 +412,13 @@ interface RawWooCategory {
 
 /** Fetch category image URLs keyed by category slug from cayme-api. */
 export async function fetchCategoryImages(): Promise<Record<string, string>> {
-  if (!BASE_URL || Platform.OS === 'web') {
+  if (!BASE_URL) {
     return {};
   }
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 6000);
     const res = await fetch(`${BASE_URL}/api/categories`, {
       signal: controller.signal,
     });

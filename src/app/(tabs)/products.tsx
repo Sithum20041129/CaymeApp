@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -18,16 +17,15 @@ import {
   EmptyState,
   LoadingGrid,
   OfflineBanner,
+  PaginationFooter,
 } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
-import { BRANDS } from '@/data/catalog';
+import { BRANDS, SEED_PRODUCTS } from '@/data/catalog';
+import { usePaginatedProducts } from '@/hooks/usePaginatedProducts';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { BrandName, CatalogProduct, SortOption } from '@/types/product';
-import {
-  countActiveFilters,
-  filterAndSortProducts,
-} from '@/utils/filterProducts';
+import { countActiveFilters } from '@/utils/filterProducts';
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: 'newest', label: 'Newest' },
@@ -40,9 +38,14 @@ export default function ProductsScreen() {
   const { numColumns, isTablet, maxContentWidth, scaleFont } = useResponsive();
   const {
     products,
+    totalProducts,
+    hasMoreProducts,
     isLoadingCatalogue,
+    isLoadingMore,
     isOfflineFallback,
     refreshCatalogue,
+    loadMoreProducts,
+    filterMetadata,
     filters,
     setFilters,
     resetFilters,
@@ -53,14 +56,81 @@ export default function ProductsScreen() {
   } = useAppState();
 
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sortModalVisible, setSortModalVisible] = useState(false);
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   const [expandedBrand, setExpandedBrand] = useState<BrandName | null>(
     'Cayman Newlight'
   );
 
-  // Extract subcategories per brand from actual catalogue data
+  useEffect(() => {
+    const trimmed = searchText.trim();
+    const delay = trimmed ? 300 : 0;
+    const timer = setTimeout(() => setDebouncedSearch(trimmed), delay);
+    return () => clearTimeout(timer);
+  }, [searchText]);
+
+  const activeFilterCount = useMemo(
+    () => countActiveFilters(filters),
+    [filters]
+  );
+
+  const isBackendFilteredQuery =
+    activeFilterCount > 0 ||
+    debouncedSearch.length > 0 ||
+    sortBy !== 'newest';
+
+  const filteredQuery = usePaginatedProducts({
+    filters,
+    search: debouncedSearch,
+    sortBy,
+    enabled: isBackendFilteredQuery,
+  });
+
+  const displayedProducts = isBackendFilteredQuery
+    ? filteredQuery.items
+    : products;
+  const displayedTotal = isBackendFilteredQuery
+    ? filteredQuery.total
+    : totalProducts;
+  const displayedHasMore = isBackendFilteredQuery
+    ? filteredQuery.hasMore
+    : hasMoreProducts;
+  const displayedLoading = isBackendFilteredQuery
+    ? filteredQuery.isLoading
+    : isLoadingCatalogue;
+  const displayedRefreshing = isBackendFilteredQuery
+    ? filteredQuery.isRefreshing
+    : isLoadingCatalogue && products.length > 0;
+  const displayedLoadingMore = isBackendFilteredQuery
+    ? filteredQuery.isLoadingMore
+    : isLoadingMore;
+  const displayedOffline = isBackendFilteredQuery
+    ? filteredQuery.isOffline
+    : isOfflineFallback;
+
+  const handleLoadMore = useCallback(() => {
+    if (isBackendFilteredQuery) {
+      filteredQuery.loadMore();
+    } else {
+      loadMoreProducts();
+    }
+  }, [isBackendFilteredQuery, filteredQuery, loadMoreProducts]);
+
+  const handleRefresh = useCallback(() => {
+    if (isBackendFilteredQuery) {
+      filteredQuery.refresh();
+    } else {
+      refreshCatalogue();
+    }
+  }, [isBackendFilteredQuery, filteredQuery, refreshCatalogue]);
+
+  // Extract subcategories per brand from backend metadata (all products) or local fallback
   const brandSubcategories = useMemo(() => {
+    if (filterMetadata?.brandSubcategories) {
+      return filterMetadata.brandSubcategories;
+    }
+    const source = products.length > 0 ? products : SEED_PRODUCTS;
     const map: Record<BrandName, string[]> = {
       'Cayman Newlight': [],
       'Hyundai Lighting': [],
@@ -68,7 +138,7 @@ export default function ProductsScreen() {
     };
     BRANDS.forEach((b) => {
       const catSet = new Set<string>();
-      products
+      source
         .filter((p) => p.brand === b.name)
         .forEach((p) => {
           p.categories.forEach((c) => {
@@ -84,17 +154,7 @@ export default function ProductsScreen() {
       map[b.name] = Array.from(catSet).sort();
     });
     return map;
-  }, [products]);
-
-  const filteredProducts = useMemo(
-    () => filterAndSortProducts(products, filters, searchText, sortBy),
-    [products, filters, searchText, sortBy]
-  );
-
-  const activeFilterCount = useMemo(
-    () => countActiveFilters(filters),
-    [filters]
-  );
+  }, [filterMetadata, products]);
 
   const handleSelectBrandAll = useCallback(
     (brand: BrandName) => {
@@ -210,8 +270,11 @@ export default function ProductsScreen() {
             Products
           </Text>
           <Text style={[styles.countText, { fontSize: scaleFont(13) }]}>
-            {filteredProducts.length}{' '}
-            {filteredProducts.length === 1 ? 'item' : 'items'}
+            {displayedLoading && displayedProducts.length === 0
+              ? 'Loading...'
+              : `${displayedTotal ?? displayedProducts.length}${
+                  displayedTotal === null && displayedHasMore ? '+' : ''
+                } ${(displayedTotal ?? displayedProducts.length) === 1 ? 'item' : 'items'}`}
           </Text>
         </View>
 
@@ -334,12 +397,12 @@ export default function ProductsScreen() {
         )}
       </View>
 
-      {isOfflineFallback && <OfflineBanner />}
+      {displayedOffline && <OfflineBanner />}
 
       {/* Product Grid */}
-      {isLoadingCatalogue && products.length === 0 ? (
+      {displayedLoading && displayedProducts.length === 0 ? (
         <LoadingGrid count={6} />
-      ) : filteredProducts.length === 0 ? (
+      ) : displayedProducts.length === 0 ? (
         <EmptyState
           icon="search"
           title="No matching products"
@@ -355,7 +418,7 @@ export default function ProductsScreen() {
       ) : (
         <FlatList
           key={`products-grid-${numColumns}`}
-          data={filteredProducts}
+          data={displayedProducts}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           numColumns={numColumns}
@@ -369,12 +432,21 @@ export default function ProductsScreen() {
           ]}
           columnWrapperStyle={styles.columnWrapper}
           showsVerticalScrollIndicator={false}
-          refreshing={isLoadingCatalogue}
-          onRefresh={refreshCatalogue}
+          refreshing={displayedRefreshing}
+          onRefresh={handleRefresh}
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
+          ListFooterComponent={
+            <PaginationFooter
+              isLoadingMore={displayedLoadingMore}
+              hasMore={displayedHasMore}
+              loadedCount={displayedProducts.length}
+              totalCount={displayedTotal}
+            />
+          }
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={7}
-          removeClippedSubviews
         />
       )}
 

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -11,12 +11,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/ui/Icon';
 import { ProductCard } from '@/components/ui/ProductCard';
-import { EmptyState } from '@/components/ui/StateViews';
+import {
+  EmptyState,
+  LoadingGrid,
+  PaginationFooter,
+} from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
+import { usePaginatedProducts } from '@/hooks/usePaginatedProducts';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { EMPTY_FILTERS } from '@/types/product';
-import { filterAndSortProducts } from '@/utils/filterProducts';
 
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
@@ -24,7 +28,6 @@ export default function SearchScreen() {
   const cardWidth =
     numColumns === 4 ? '23.8%' : numColumns === 3 ? '32%' : '48.5%';
   const {
-    products,
     recentSearches,
     addRecentSearch,
     clearRecentSearches,
@@ -33,14 +36,35 @@ export default function SearchScreen() {
   } = useAppState();
 
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
 
-  const results = useMemo(() => {
-    if (!query.trim()) return [];
-    return filterAndSortProducts(products, EMPTY_FILTERS, query, 'newest');
-  }, [products, query]);
+  useEffect(() => {
+    const trimmed = query.trim();
+    const delay = trimmed ? 300 : 0;
+    const timer = setTimeout(() => setDebouncedQuery(trimmed), delay);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const {
+    items: results,
+    total,
+    hasMore,
+    isLoading,
+    isLoadingMore,
+    loadMore,
+  } = usePaginatedProducts({
+    filters: EMPTY_FILTERS,
+    search: debouncedQuery,
+    sortBy: 'newest',
+    enabled: debouncedQuery.length > 0,
+  });
 
   const handleSubmit = () => {
-    if (query.trim()) addRecentSearch(query);
+    const trimmed = query.trim();
+    if (trimmed) {
+      setDebouncedQuery(trimmed);
+      addRecentSearch(trimmed);
+    }
   };
 
   return (
@@ -112,6 +136,8 @@ export default function SearchScreen() {
             message="Find fixtures by product code (e.g. PD-P92059), brand, category, or technical specification."
           />
         </View>
+      ) : isLoading && results.length === 0 ? (
+        <LoadingGrid count={6} />
       ) : results.length === 0 ? (
         <EmptyState
           icon="search"
@@ -132,10 +158,21 @@ export default function SearchScreen() {
           ]}
           columnWrapperStyle={styles.columnWrapper}
           showsVerticalScrollIndicator={false}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
           ListHeaderComponent={
             <Text style={styles.resultCount}>
-              {results.length} {results.length === 1 ? 'result' : 'results'}
+              {total ?? results.length}{' '}
+              {(total ?? results.length) === 1 ? 'result' : 'results'}
             </Text>
+          }
+          ListFooterComponent={
+            <PaginationFooter
+              isLoadingMore={isLoadingMore}
+              hasMore={hasMore}
+              loadedCount={results.length}
+              totalCount={total}
+            />
           }
           renderItem={({ item }) => (
             <View style={{ width: cardWidth }}>

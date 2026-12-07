@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { PrimaryButton } from '@/components/ui/Buttons';
 import { AppIconName, Icon } from '@/components/ui/Icon';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
@@ -86,6 +86,40 @@ export function OfflineBanner() {
   );
 }
 
+export function PaginationFooter({
+  isLoadingMore,
+  hasMore,
+  loadedCount,
+  totalCount,
+}: {
+  isLoadingMore: boolean;
+  hasMore: boolean;
+  loadedCount: number;
+  totalCount: number | null;
+}) {
+  if (isLoadingMore) {
+    return (
+      <View style={styles.paginationFooter}>
+        <ActivityIndicator size="small" color={Palette.textPrimary} />
+        <Text style={styles.paginationText}>Loading more products...</Text>
+      </View>
+    );
+  }
+
+  if (!hasMore && loadedCount > 0) {
+    const labelCount = totalCount ?? loadedCount;
+    return (
+      <View style={styles.paginationFooter}>
+        <Text style={styles.paginationText}>
+          Showing all {labelCount} {labelCount === 1 ? 'product' : 'products'}
+        </Text>
+      </View>
+    );
+  }
+
+  return null;
+}
+
 const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
@@ -163,5 +197,16 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Palette.textSecondary,
     flex: 1,
+  },
+  paginationFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    paddingVertical: Spacing.lg,
+  },
+  paginationText: {
+    ...Typography.caption,
+    color: Palette.textSecondary,
   },
 });

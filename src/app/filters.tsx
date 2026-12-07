@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PrimaryButton, SecondaryButton } from '@/components/ui/Buttons';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useAppState } from '@/context/AppStateContext';
+import { fetchProductsPage } from '@/services/catalogService';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { FilterState } from '@/types/product';
 import {
@@ -20,18 +21,63 @@ import {
 
 export default function FiltersScreen() {
   const insets = useSafeAreaInsets();
-  const { products, filters, setFilters, sortBy } = useAppState();
+  const { products, filterMetadata, isOfflineFallback, filters, setFilters, sortBy } =
+    useAppState();
   const [draft, setDraft] = useState<FilterState>(filters);
+  const [countState, setCountState] = useState<{
+    key: string;
+    count: number | null;
+  }>({ key: '', count: null });
 
   const options = useMemo(
-    () => extractAvailableFilterOptions(products),
-    [products]
+    () =>
+      filterMetadata?.options ?? extractAvailableFilterOptions(products),
+    [filterMetadata, products]
   );
 
-  const matchingCount = useMemo(
+  const fallbackMatchingCount = useMemo(
     () => filterAndSortProducts(products, draft, '', sortBy).length,
     [products, draft, sortBy]
   );
+
+  const countKey = useMemo(
+    () => JSON.stringify({ draft, sortBy }),
+    [draft, sortBy]
+  );
+
+  useEffect(() => {
+    if (isOfflineFallback) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchProductsPage(
+        { page: 1, perPage: 1, filters: draft, sortBy },
+        controller.signal
+      )
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setCountState({ key: countKey, count: res.total });
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setCountState({ key: countKey, count: null });
+          }
+        });
+    }, 150);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [draft, sortBy, countKey, isOfflineFallback]);
+
+  const isCounting = !isOfflineFallback && countState.key !== countKey;
+  const remoteCount =
+    !isOfflineFallback && countState.key === countKey ? countState.count : null;
+  const matchingCount = remoteCount ?? fallbackMatchingCount;
 
   const activeCount =
     draft.productTypes.length +
@@ -152,7 +198,7 @@ export default function FiltersScreen() {
             style={{ flex: 0.4 }}
           />
           <PrimaryButton
-            label={`Apply (${matchingCount})`}
+            label={isCounting ? 'Apply (...)' : `Apply (${matchingCount})`}
             onPress={handleApply}
             style={{ flex: 1 }}
           />

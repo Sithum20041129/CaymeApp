@@ -38,12 +38,23 @@ export default function HomeScreen() {
   } = useAppState();
 
   const featuredProducts = useMemo(() => {
+    const target = isTablet ? 8 : 6;
     const byBrand = [
       ...products.filter((p) => p.brand === 'Cayman Newlight').slice(0, 3),
       ...products.filter((p) => p.brand === 'Hyundai Lighting').slice(0, 3),
       ...products.filter((p) => p.brand === 'Luceva').slice(0, 2),
     ];
-    return byBrand.slice(0, isTablet ? 8 : 6);
+    if (byBrand.length < target) {
+      const seen = new Set(byBrand.map((p) => p.id));
+      for (const p of products) {
+        if (!seen.has(p.id)) {
+          byBrand.push(p);
+          seen.add(p.id);
+          if (byBrand.length >= target) break;
+        }
+      }
+    }
+    return byBrand.slice(0, target);
   }, [products, isTablet]);
 
   return (
