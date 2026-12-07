@@ -14,45 +14,7 @@ import { ProductCard } from '@/components/ui/ProductCard';
 import { OfflineBanner } from '@/components/ui/StateViews';
 import { COMPANY_CONFIG } from '@/config/company';
 import { useAppState } from '@/context/AppStateContext';
-import {
-  BRANDS,
-  SEED_PROJECTS,
-} from '@/data/catalog';
-
-const AREAS = [
-  {
-    slug: 'wall-light',
-    title: 'Bathroom',
-    subtitle: 'Moisture-resistant vanity & mirror luminaires',
-    categoryName: 'Wall Light',
-    imageUrl:
-      'https://caymelighting.com/wp-content/uploads/2025/11/view-futuristic-lighting-lamp-design-scaled.jpg',
-  },
-  {
-    slug: 'pendant-light',
-    title: 'Living Room',
-    subtitle: 'Warm pendants, chandeliers & ambient accents',
-    categoryName: 'Pendant Light',
-    imageUrl:
-      'https://caymelighting.com/wp-content/uploads/2026/09/polo-villa-cover-image.webp',
-  },
-  {
-    slug: 'ceiling-light',
-    title: 'Kitchen',
-    subtitle: 'Task downlights, linear strips & ceiling fixtures',
-    categoryName: 'Ceiling Light',
-    imageUrl:
-      'https://caymelighting.com/wp-content/uploads/2026/10/cover-image.webp',
-  },
-  {
-    slug: 'outdoor-light',
-    title: 'Garden',
-    subtitle: 'Weatherproof landscape, path & facade lighting',
-    categoryName: 'Outdoor Light',
-    imageUrl:
-      'https://caymelighting.com/wp-content/uploads/2026/04/web-image-Dubai-hills.webp',
-  },
-];
+import { BRANDS, MAIN_CATEGORIES } from '@/data/catalog';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 
@@ -69,10 +31,9 @@ export default function HomeScreen() {
   } = useResponsive();
   const {
     products,
-    categories,
-    wishlistIds,
-    isWishlisted,
-    toggleWishlist,
+    cartCount,
+    isInCart,
+    toggleQuickCart,
     isOfflineFallback,
   } = useAppState();
 
@@ -84,8 +45,6 @@ export default function HomeScreen() {
     ];
     return byBrand.slice(0, isTablet ? 8 : 6);
   }, [products, isTablet]);
-
-  const featuredProjects = useMemo(() => SEED_PROJECTS.slice(0, 4), []);
 
   return (
     <View style={styles.screen}>
@@ -111,14 +70,14 @@ export default function HomeScreen() {
             <Icon name="search" size={20} color={Palette.textPrimary} />
           </Pressable>
           <Pressable
-            onPress={() => router.push('/(tabs)/wishlist')}
+            onPress={() => router.push('/(tabs)/cart')}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Open wishlist"
+            accessibilityLabel="Open cart"
             style={styles.iconBtn}
           >
-            <Icon name="heart" size={20} color={Palette.textPrimary} />
-            {wishlistIds.length > 0 && <View style={styles.dotBadge} />}
+            <Icon name="cart" size={20} color={Palette.textPrimary} />
+            {cartCount > 0 && <View style={styles.dotBadge} />}
           </Pressable>
         </View>
       </View>
@@ -142,7 +101,11 @@ export default function HomeScreen() {
           <View
             style={[
               styles.heroOverlay,
-              isTablet && { maxWidth: maxContentWidth, alignSelf: 'center', width: '100%' },
+              isTablet && {
+                maxWidth: maxContentWidth,
+                alignSelf: 'center',
+                width: '100%',
+              },
             ]}
           >
             <Text style={[styles.heroEyebrow, { fontSize: scaleFont(11) }]}>
@@ -180,7 +143,16 @@ export default function HomeScreen() {
         </View>
 
         {/* C. Browse by Category */}
-        <View style={[styles.section, isTablet && { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' }]}>
+        <View
+          style={[
+            styles.section,
+            isTablet && {
+              maxWidth: maxContentWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
               Browse by Category
@@ -202,7 +174,7 @@ export default function HomeScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.horizontalList}
             >
-              {categories.map((cat) => (
+              {MAIN_CATEGORIES.map((cat) => (
                 <Pressable
                   key={cat.slug}
                   onPress={() =>
@@ -256,7 +228,16 @@ export default function HomeScreen() {
         </View>
 
         {/* D. Shop by Brand */}
-        <View style={[styles.section, isTablet && { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' }]}>
+        <View
+          style={[
+            styles.section,
+            isTablet && {
+              maxWidth: maxContentWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
               Our Brands
@@ -278,14 +259,6 @@ export default function HomeScreen() {
                 ]}
               >
                 <View style={styles.brandInfo}>
-                  {brand.logoUrl ? (
-                    <Image
-                      source={{ uri: brand.logoUrl }}
-                      style={styles.brandLogo}
-                      contentFit="contain"
-                      cachePolicy="memory-disk"
-                    />
-                  ) : null}
                   <Text style={styles.brandName}>{brand.name}</Text>
                   <Text style={styles.brandTagline} numberOfLines={2}>
                     {brand.tagline}
@@ -302,7 +275,16 @@ export default function HomeScreen() {
         </View>
 
         {/* E. Featured Products */}
-        <View style={[styles.section, isTablet && { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' }]}>
+        <View
+          style={[
+            styles.section,
+            isTablet && {
+              maxWidth: maxContentWidth,
+              width: '100%',
+              alignSelf: 'center',
+            },
+          ]}
+        >
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
               Featured Luminaires
@@ -330,102 +312,13 @@ export default function HomeScreen() {
               >
                 <ProductCard
                   product={product}
-                  isWishlisted={isWishlisted(product.id)}
+                  isInCart={isInCart(product.id)}
                   onPress={() => router.push(`/product/${product.id}`)}
-                  onToggleWishlist={() => toggleWishlist(product.id)}
+                  onToggleCart={() => toggleQuickCart(product)}
                 />
               </View>
             ))}
           </View>
-        </View>
-
-        {/* F. Areas */}
-        <View style={[styles.section, isTablet && { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' }]}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
-              Areas
-            </Text>
-          </View>
-          <View style={styles.areasGrid}>
-            {AREAS.map((area) => (
-              <Pressable
-                key={area.slug}
-                onPress={() =>
-                  router.push({
-                    pathname: '/category/[slug]',
-                    params: { slug: area.slug, name: area.categoryName },
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.areaCard,
-                  isTablet && { width: '23.8%' },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Image
-                  source={{ uri: area.imageUrl }}
-                  style={styles.areaImg}
-                  contentFit="cover"
-                  cachePolicy="memory-disk"
-                />
-                <View style={styles.areaBody}>
-                  <Text
-                    style={[styles.areaTitle, { fontSize: scaleFont(16) }]}
-                  >
-                    {area.title}
-                  </Text>
-                  <Text style={styles.areaSub} numberOfLines={2}>
-                    {area.subtitle}
-                  </Text>
-                </View>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        {/* G. Projects & Inspiration */}
-        <View style={[styles.section, isTablet && { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' }]}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
-              Projects &amp; Inspiration
-            </Text>
-            <Pressable
-              onPress={() => router.push('/(tabs)/projects')}
-              hitSlop={8}
-            >
-              <Text style={styles.seeAll}>All Projects</Text>
-            </Pressable>
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
-          >
-            {featuredProjects.map((proj) => (
-              <Pressable
-                key={proj.id}
-                onPress={() => router.push(`/project/${proj.id}`)}
-                style={({ pressed }) => [
-                  styles.projectCard,
-                  pressed && styles.pressed,
-                ]}
-              >
-                {proj.image ? (
-                  <Image
-                    source={{ uri: proj.image }}
-                    style={styles.projectImage}
-                    contentFit="cover"
-                    cachePolicy="memory-disk"
-                  />
-                ) : (
-                  <View style={[styles.projectImage, styles.projectPlaceholder]} />
-                )}
-                <Text style={styles.projectTitle} numberOfLines={2}>
-                  {proj.title}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
         </View>
       </ScrollView>
     </View>
@@ -651,90 +544,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     justifyContent: 'space-between',
     rowGap: Spacing.sm,
-  },
-  gridItem: {
-    width: '48.5%',
-  },
-  areasGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: Spacing.md,
-    justifyContent: 'space-between',
-    rowGap: Spacing.sm,
-  },
-  areaCard: {
-    width: '48.5%',
-    backgroundColor: Palette.background,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    borderRadius: Radii.sm,
-    overflow: 'hidden',
-  },
-  areaImg: {
-    width: '100%',
-    aspectRatio: 1.25,
-    backgroundColor: Palette.surfaceSecondary,
-  },
-  areaBody: {
-    padding: Spacing.sm,
-    gap: 3,
-  },
-  areaTitle: {
-    ...Typography.h3,
-    color: Palette.textPrimary,
-  },
-  areaSub: {
-    ...Typography.caption,
-    color: Palette.textSecondary,
-  },
-  projectCard: {
-    width: 220,
-    gap: Spacing.xs,
-  },
-  projectImage: {
-    width: 220,
-    height: 150,
-    borderRadius: Radii.sm,
-    backgroundColor: Palette.surfaceSecondary,
-  },
-  projectPlaceholder: {
-    borderWidth: 1,
-    borderColor: Palette.border,
-  },
-  projectTitle: {
-    ...Typography.bodyMedium,
-    color: Palette.textPrimary,
-  },
-  footer: {
-    marginTop: Spacing.xxl,
-    marginHorizontal: Spacing.md,
-    paddingTop: Spacing.lg,
-    borderTopWidth: 1,
-    borderTopColor: Palette.border,
-    gap: Spacing.sm,
-  },
-  footerHeading: {
-    ...Typography.h3,
-    color: Palette.textPrimary,
-  },
-  footerSub: {
-    ...Typography.caption,
-    color: Palette.textSecondary,
-  },
-  footerLinks: {
-    marginTop: Spacing.xs,
-  },
-  footerLinkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Palette.border,
-  },
-  footerLinkText: {
-    ...Typography.body,
-    color: Palette.textPrimary,
   },
   pressed: {
     opacity: 0.78,
