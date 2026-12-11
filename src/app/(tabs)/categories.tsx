@@ -6,7 +6,13 @@ import { Icon } from '@/components/ui/Icon';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { MAIN_CATEGORIES } from '@/data/catalog';
 import { useResponsive } from '@/hooks/useResponsive';
-import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
+import {
+  Elevation,
+  Palette,
+  Radii,
+  Spacing,
+  Typography,
+} from '@/theme/tokens';
 import { CategoryItem } from '@/types/product';
 
 export default function AllCategoriesScreen() {
@@ -42,8 +48,9 @@ export default function AllCategoriesScreen() {
       </View>
       <View style={styles.meta}>
         <Text
-          style={[styles.name, { fontSize: scaleFont(15) }]}
+          style={[styles.name, { fontSize: scaleFont(14) }]}
           numberOfLines={1}
+          ellipsizeMode="tail"
         >
           {item.name}
         </Text>
@@ -88,7 +95,7 @@ export default function AllCategoriesScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.background,
+    backgroundColor: Palette.canvas,
   },
   listContent: {
     padding: Spacing.md,
@@ -100,10 +107,11 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: Palette.background,
-    borderRadius: Radii.sm,
-    borderWidth: 1,
+    borderRadius: Radii.md,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: Palette.border,
     overflow: 'hidden',
+    ...Elevation.card,
   },
   pressed: {
     opacity: 0.8,
@@ -111,7 +119,9 @@ const styles = StyleSheet.create({
   imageBox: {
     width: '100%',
     aspectRatio: 1.15,
-    backgroundColor: Palette.surfaceSecondary,
+    backgroundColor: Palette.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: Palette.border,
     padding: Spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -126,6 +136,7 @@ const styles = StyleSheet.create({
   },
   name: {
     ...Typography.bodyMedium,
+    fontWeight: '600',
     color: Palette.textPrimary,
   },
   desc: {

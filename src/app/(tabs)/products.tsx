@@ -7,35 +7,37 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SearchPillBar,
+  TwoDotPulseLoader,
+} from '@/components/ui/DesignPatterns';
 import { Icon } from '@/components/ui/Icon';
 import { ProductCard } from '@/components/ui/ProductCard';
 import {
   EmptyState,
-  LoadingGrid,
   OfflineBanner,
   PaginationFooter,
 } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
-import { BRANDS, SEED_PRODUCTS } from '@/data/catalog';
+import { BRANDS, MAIN_CATEGORIES, SEED_PRODUCTS } from '@/data/catalog';
 import { usePaginatedProducts } from '@/hooks/usePaginatedProducts';
-import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { BrandName, CatalogProduct, SortOption } from '@/types/product';
 import { countActiveFilters } from '@/utils/filterProducts';
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
-  { value: 'newest', label: 'Newest' },
+  { value: 'newest', label: 'Default' },
   { value: 'name-asc', label: 'Name A–Z' },
   { value: 'name-desc', label: 'Name Z–A' },
 ];
 
 export default function ProductsScreen() {
   const insets = useSafeAreaInsets();
-  const { numColumns, isTablet, maxContentWidth, scaleFont } = useResponsive();
+  const { width: windowWidth } = useWindowDimensions();
   const {
     products,
     totalProducts,
@@ -58,7 +60,7 @@ export default function ProductsScreen() {
   const [searchText, setSearchText] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sortModalVisible, setSortModalVisible] = useState(false);
-  const [sidePanelOpen, setSidePanelOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [expandedBrand, setExpandedBrand] = useState<BrandName | null>(
     'Cayman Newlight'
   );
@@ -125,7 +127,6 @@ export default function ProductsScreen() {
     }
   }, [isBackendFilteredQuery, filteredQuery, refreshCatalogue]);
 
-  // Extract subcategories per brand from backend metadata (all products) or local fallback
   const brandSubcategories = useMemo(() => {
     if (filterMetadata?.brandSubcategories) {
       return filterMetadata.brandSubcategories;
@@ -156,38 +157,51 @@ export default function ProductsScreen() {
     return map;
   }, [filterMetadata, products]);
 
-  const handleSelectBrandAll = useCallback(
-    (brand: BrandName) => {
-      setFilters((prev) => ({
-        ...prev,
-        brands: [brand],
-        categories: [],
-      }));
-      setSidePanelOpen(false);
-    },
-    [setFilters]
-  );
-
-  const handleSelectSubcategory = useCallback(
-    (brand: BrandName, subcategory: string) => {
-      setFilters((prev) => ({
-        ...prev,
-        brands: [brand],
-        categories: [subcategory],
-      }));
-      setSidePanelOpen(false);
-    },
-    [setFilters]
-  );
-
   const handleSelectAllProducts = useCallback(() => {
     setFilters((prev) => ({
       ...prev,
       brands: [],
       categories: [],
     }));
-    setSidePanelOpen(false);
   }, [setFilters]);
+
+  const handleSelectBrand = useCallback(
+    (brand: BrandName) => {
+      setExpandedBrand((prev) => (prev === brand ? brand : brand));
+      setFilters((prev) => ({
+        ...prev,
+        brands: [brand],
+        categories: [],
+      }));
+    },
+    [setFilters]
+  );
+
+  const handleToggleExpandBrand = useCallback((brand: BrandName) => {
+    setExpandedBrand((prev) => (prev === brand ? null : brand));
+  }, []);
+
+  const handleSelectBrandSubcategory = useCallback(
+    (brand: BrandName, subcategory: string) => {
+      setFilters((prev) => ({
+        ...prev,
+        brands: [brand],
+        categories: [subcategory],
+      }));
+    },
+    [setFilters]
+  );
+
+  const handleSelectCategory = useCallback(
+    (categoryName: string) => {
+      setFilters((prev) => ({
+        ...prev,
+        brands: [],
+        categories: [categoryName],
+      }));
+    },
+    [setFilters]
+  );
 
   const removeChip = useCallback(
     (
@@ -222,10 +236,6 @@ export default function ProductsScreen() {
         | 'voltages';
       value: string;
     }[] = [];
-    filters.brands.forEach((v) => chips.push({ group: 'brands', value: v }));
-    filters.categories.forEach((v) =>
-      chips.push({ group: 'categories', value: v })
-    );
     filters.productTypes.forEach((v) =>
       chips.push({ group: 'productTypes', value: v })
     );
@@ -236,144 +246,155 @@ export default function ProductsScreen() {
     return chips;
   }, [filters]);
 
+  // Responsive columns inside the right detail pane (accounting for persistent ~27% left sidebar)
+  const gridColumns =
+    windowWidth >= 1120 ? 4 : windowWidth >= 768 ? 3 : 2;
+  const activeColumns = viewMode === 'list' ? 1 : gridColumns;
+  const isCompactGrid = viewMode === 'grid' && windowWidth < 768;
   const cardWidth =
-    numColumns === 4 ? '23.8%' : numColumns === 3 ? '32%' : '48.5%';
+    activeColumns === 1
+      ? '100%'
+      : activeColumns === 4
+        ? '23.8%'
+        : activeColumns === 3
+          ? '32%'
+          : '48.5%';
 
   const renderItem = useCallback(
     ({ item }: { item: CatalogProduct }) => (
-      <View style={{ width: cardWidth }}>
+      <View style={[styles.cardSlot, { width: cardWidth }]}>
         <ProductCard
           product={item}
+          layout={viewMode}
+          compact={isCompactGrid}
           isInCart={isInCart(item.id)}
           onPress={() => router.push(`/product/${item.id}`)}
           onToggleCart={() => toggleQuickCart(item)}
         />
       </View>
     ),
-    [cardWidth, isInCart, toggleQuickCart]
+    [cardWidth, viewMode, isCompactGrid, isInCart, toggleQuickCart]
   );
 
   const currentSortLabel =
-    SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Newest';
+    SORT_OPTIONS.find((o) => o.value === sortBy)?.label ?? 'Default';
 
   const modalFilterCount =
     filters.productTypes.length +
     filters.powers.length +
     filters.colorTemperatures.length;
+  const isAllSelected =
+    filters.brands.length === 0 && filters.categories.length === 0;
+
+  const activeHeading = useMemo(() => {
+    if (filters.brands.length > 0 && filters.categories.length > 0) {
+      return `${filters.brands[0]} · ${filters.categories[0]}`;
+    }
+    if (filters.brands.length > 0) return filters.brands[0];
+    if (filters.categories.length > 0) return filters.categories[0];
+    return 'All Products';
+  }, [filters.brands, filters.categories]);
 
   return (
     <View style={styles.screen}>
-      {/* Header */}
+      {/* Sticky Top Chrome: Pill Search + View Toggle + Sort/Filter Toolbar */}
       <View style={[styles.header, { paddingTop: insets.top + Spacing.xs }]}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.title, { fontSize: scaleFont(26) }]}>
-            Products
-          </Text>
-          <Text style={[styles.countText, { fontSize: scaleFont(13) }]}>
-            {displayedLoading && displayedProducts.length === 0
-              ? 'Loading...'
-              : `${displayedTotal ?? displayedProducts.length}${
-                  displayedTotal === null && displayedHasMore ? '+' : ''
-                } ${(displayedTotal ?? displayedProducts.length) === 1 ? 'item' : 'items'}`}
-          </Text>
-        </View>
-
-        {/* Search Input */}
-        <View style={styles.searchBar}>
-          <Icon name="search" size={17} color={Palette.textSecondary} />
-          <TextInput
+        <View style={styles.searchHeaderRow}>
+          <SearchPillBar
+            placeholder="Search for products"
             value={searchText}
             onChangeText={setSearchText}
-            placeholder="Search by code, name, brand or wattage"
-            placeholderTextColor={Palette.textMuted}
-            style={styles.searchInput}
-            returnKeyType="search"
-            autoCorrect={false}
-            autoCapitalize="none"
-            clearButtonMode="while-editing"
           />
-          {searchText.length > 0 && (
+
+          <Pressable
+            onPress={() =>
+              setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))
+            }
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={
+              viewMode === 'grid'
+                ? 'Switch to list view'
+                : 'Switch to grid view'
+            }
+            style={({ pressed }) => [
+              styles.viewToggleBtn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Icon
+              name={viewMode === 'grid' ? 'list' : 'grid'}
+              size={19}
+              color={Palette.textPrimary}
+            />
+          </Pressable>
+        </View>
+
+        <View style={styles.toolbarRow}>
+          <Text
+            style={styles.activeHeading}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
+            {activeHeading}
+          </Text>
+
+          <View style={styles.toolbarActions}>
             <Pressable
-              onPress={() => setSearchText('')}
-              hitSlop={8}
-              accessibilityLabel="Clear search"
+              onPress={() => setSortModalVisible(true)}
+              style={({ pressed }) => [
+                styles.toolbarItem,
+                pressed && styles.pressed,
+              ]}
             >
-              <Icon name="close" size={16} color={Palette.textSecondary} />
+              <Text
+                style={[
+                  styles.toolbarText,
+                  sortBy !== 'newest' && styles.toolbarTextActive,
+                ]}
+                numberOfLines={1}
+              >
+                {currentSortLabel}
+              </Text>
+              <Icon
+                name="chevronDown"
+                size={13}
+                color={
+                  sortBy !== 'newest'
+                    ? Palette.accentPrimary
+                    : Palette.textSecondary
+                }
+              />
             </Pressable>
-          )}
-        </View>
 
-        {/* Side Panel, Filter & Sort Controls */}
-        <View style={styles.controlsRow}>
-          <Pressable
-            onPress={() => setSidePanelOpen(true)}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              (filters.brands.length > 0 || filters.categories.length > 0) &&
-                styles.controlBtnActive,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Icon
-              name="grid"
-              size={15}
-              color={
-                filters.brands.length > 0 || filters.categories.length > 0
-                  ? Palette.buttonText
-                  : Palette.textPrimary
-              }
-            />
-            <Text
-              style={[
-                styles.controlBtnText,
-                (filters.brands.length > 0 || filters.categories.length > 0) &&
-                  styles.controlBtnTextActive,
+            <Pressable
+              onPress={() => router.push('/filters')}
+              style={({ pressed }) => [
+                styles.toolbarFilterBtn,
+                pressed && styles.pressed,
               ]}
             >
-              Brands
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push('/filters')}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              modalFilterCount > 0 && styles.controlBtnActive,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Icon
-              name="filter"
-              size={15}
-              color={
-                modalFilterCount > 0
-                  ? Palette.buttonText
-                  : Palette.textPrimary
-              }
-            />
-            <Text
-              style={[
-                styles.controlBtnText,
-                modalFilterCount > 0 && styles.controlBtnTextActive,
-              ]}
-            >
-              Filter{modalFilterCount > 0 ? ` (${modalFilterCount})` : ''}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSortModalVisible(true)}
-            style={({ pressed }) => [
-              styles.controlBtn,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Icon name="sort" size={15} color={Palette.textPrimary} />
-            <Text style={styles.controlBtnText}>Sort: {currentSortLabel}</Text>
-          </Pressable>
+              <Text
+                style={[
+                  styles.toolbarText,
+                  modalFilterCount > 0 && styles.toolbarTextActive,
+                ]}
+              >
+                Screen{modalFilterCount > 0 ? ` (${modalFilterCount})` : ''}
+              </Text>
+              <Icon
+                name="filter"
+                size={14}
+                color={
+                  modalFilterCount > 0
+                    ? Palette.accentPrimary
+                    : Palette.textPrimary
+                }
+              />
+            </Pressable>
+          </View>
         </View>
 
-        {/* Removable Active Filter Chips */}
         {activeChips.length > 0 && (
           <ScrollView
             horizontal
@@ -387,7 +408,7 @@ export default function ProductsScreen() {
                 style={styles.chip}
               >
                 <Text style={styles.chipText}>{chip.value}</Text>
-                <Icon name="close" size={12} color={Palette.textSecondary} />
+                <Icon name="close" size={12} color={Palette.accentPrimary} />
               </Pressable>
             ))}
             <Pressable onPress={resetFilters} style={styles.clearChip}>
@@ -399,189 +420,228 @@ export default function ProductsScreen() {
 
       {displayedOffline && <OfflineBanner />}
 
-      {/* Product Grid */}
-      {displayedLoading && displayedProducts.length === 0 ? (
-        <LoadingGrid count={6} />
-      ) : displayedProducts.length === 0 ? (
-        <EmptyState
-          icon="search"
-          title="No matching products"
-          message="Try adjusting your search query or clearing some active filters."
-          actionLabel={
-            activeFilterCount > 0 || searchText ? 'Reset Filters' : undefined
-          }
-          onAction={() => {
-            resetFilters();
-            setSearchText('');
-          }}
-        />
-      ) : (
-        <FlatList
-          key={`products-grid-${numColumns}`}
-          data={displayedProducts}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
-          numColumns={numColumns}
-          contentContainerStyle={[
-            styles.listContent,
-            isTablet && {
-              maxWidth: maxContentWidth,
-              width: '100%',
-              alignSelf: 'center',
-            },
-          ]}
-          columnWrapperStyle={styles.columnWrapper}
-          showsVerticalScrollIndicator={false}
-          refreshing={displayedRefreshing}
-          onRefresh={handleRefresh}
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.4}
-          ListFooterComponent={
-            <PaginationFooter
-              isLoadingMore={displayedLoadingMore}
-              hasMore={displayedHasMore}
-              loadedCount={displayedProducts.length}
-              totalCount={displayedTotal}
-            />
-          }
-          initialNumToRender={10}
-          maxToRenderPerBatch={10}
-          windowSize={7}
-        />
-      )}
-
-      {/* Side Panel Drawer (Brands with Expandable Subcategories) */}
-      <Modal
-        visible={sidePanelOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSidePanelOpen(false)}
-      >
-        <View style={styles.drawerOverlay}>
-          <View
-            style={[
-              styles.drawerPanel,
-              { paddingTop: Math.max(insets.top, Spacing.md) },
-            ]}
+      {/* Always-Open Master-Detail Split View */}
+      <View style={styles.splitContainer}>
+        {/* Persistent Left Sidebar: Brands & Categories */}
+        <View style={styles.sidebar}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.sidebarScroll}
           >
-            <View style={styles.drawerHeader}>
-              <Text style={styles.drawerTitle}>Brands &amp; Categories</Text>
-              <Pressable
-                onPress={() => setSidePanelOpen(false)}
-                hitSlop={10}
-                accessibilityLabel="Close side panel"
-              >
-                <Icon name="close" size={20} color={Palette.textPrimary} />
-              </Pressable>
-            </View>
-
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.drawerScroll}
+            {/* All Products */}
+            <Pressable
+              onPress={handleSelectAllProducts}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isAllSelected }}
+              style={[
+                styles.sidebarItem,
+                isAllSelected && styles.sidebarItemActive,
+              ]}
             >
-              <Pressable
-                onPress={handleSelectAllProducts}
+              {isAllSelected ? <View style={styles.activeGoldBar} /> : null}
+              <Text
                 style={[
-                  styles.allProductsRow,
-                  filters.brands.length === 0 &&
-                    filters.categories.length === 0 &&
-                    styles.drawerItemActive,
+                  styles.sidebarLabel,
+                  isAllSelected && styles.sidebarLabelActive,
                 ]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
               >
-                <Text
-                  style={[
-                    styles.allProductsText,
-                    filters.brands.length === 0 &&
-                      filters.categories.length === 0 &&
-                      styles.drawerItemTextActive,
-                  ]}
-                >
-                  All Products
-                </Text>
-              </Pressable>
+                All Products
+              </Text>
+            </Pressable>
 
-              {BRANDS.map((brand) => {
-                const isExpanded = expandedBrand === brand.name;
-                const subcats = brandSubcategories[brand.name] ?? [];
-                const isBrandSelected =
-                  filters.brands.includes(brand.name) &&
-                  filters.categories.length === 0;
+            {/* Brands Section with Expandable Subcategories */}
+            <Text style={styles.sidebarSectionLabel}>BRANDS</Text>
+            {BRANDS.map((brand) => {
+              const isExpanded = expandedBrand === brand.name;
+              const subcats = brandSubcategories[brand.name] ?? [];
+              const isBrandActive =
+                filters.brands.includes(brand.name) &&
+                filters.categories.length === 0;
 
-                return (
-                  <View key={brand.slug} style={styles.drawerBrandBlock}>
+              return (
+                <View key={brand.slug}>
+                  <View
+                    style={[
+                      styles.sidebarBrandRow,
+                      isBrandActive && styles.sidebarItemActive,
+                    ]}
+                  >
+                    {isBrandActive ? (
+                      <View style={styles.activeGoldBar} />
+                    ) : null}
                     <Pressable
-                      onPress={() =>
-                        setExpandedBrand(isExpanded ? null : brand.name)
-                      }
-                      style={styles.drawerBrandHeader}
+                      onPress={() => handleSelectBrand(brand.name)}
+                      style={styles.sidebarBrandTap}
                     >
-                      <Text style={styles.drawerBrandName}>{brand.name}</Text>
-                      <Icon
-                        name={isExpanded ? 'minus' : 'plus'}
-                        size={16}
-                        color={Palette.textSecondary}
-                      />
+                      <Text
+                        style={[
+                          styles.sidebarLabel,
+                          isBrandActive && styles.sidebarLabelActive,
+                        ]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
+                        {brand.name.replace(' Lighting', '').replace(' Newlight', '')}
+                      </Text>
                     </Pressable>
+                    {subcats.length > 0 ? (
+                      <Pressable
+                        onPress={() => handleToggleExpandBrand(brand.name)}
+                        hitSlop={6}
+                        accessibilityLabel={`Toggle ${brand.name} subcategories`}
+                        style={styles.sidebarExpandBtn}
+                      >
+                        <Icon
+                          name={isExpanded ? 'minus' : 'plus'}
+                          size={12}
+                          color={
+                            isBrandActive
+                              ? Palette.accentPrimary
+                              : Palette.textMuted
+                          }
+                        />
+                      </Pressable>
+                    ) : null}
+                  </View>
 
-                    {isExpanded && (
-                      <View style={styles.drawerSubList}>
-                        <Pressable
-                          onPress={() => handleSelectBrandAll(brand.name)}
-                          style={[
-                            styles.drawerSubItem,
-                            isBrandSelected && styles.drawerItemActive,
-                          ]}
-                        >
-                          <Text
+                  {isExpanded && subcats.length > 0 ? (
+                    <View style={styles.sidebarSubGroup}>
+                      {subcats.map((sub) => {
+                        const subActive =
+                          filters.brands.includes(brand.name) &&
+                          filters.categories.includes(sub);
+                        return (
+                          <Pressable
+                            key={`${brand.slug}-${sub}`}
+                            onPress={() =>
+                              handleSelectBrandSubcategory(brand.name, sub)
+                            }
                             style={[
-                              styles.drawerSubText,
-                              isBrandSelected && styles.drawerItemTextActive,
+                              styles.sidebarSubItem,
+                              subActive && styles.sidebarItemActive,
                             ]}
                           >
-                            All {brand.name}
-                          </Text>
-                        </Pressable>
-
-                        {subcats.map((sub) => {
-                          const selected =
-                            filters.brands.includes(brand.name) &&
-                            filters.categories.includes(sub);
-                          return (
-                            <Pressable
-                              key={`${brand.slug}-${sub}`}
-                              onPress={() =>
-                                handleSelectSubcategory(brand.name, sub)
-                              }
+                            {subActive ? (
+                              <View style={styles.activeGoldBar} />
+                            ) : null}
+                            <Text
                               style={[
-                                styles.drawerSubItem,
-                                selected && styles.drawerItemActive,
+                                styles.sidebarSubLabel,
+                                subActive && styles.sidebarLabelActive,
                               ]}
+                              numberOfLines={1}
+                              ellipsizeMode="tail"
                             >
-                              <Text
-                                style={[
-                                  styles.drawerSubText,
-                                  selected && styles.drawerItemTextActive,
-                                ]}
-                              >
-                                {sub}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    )}
-                  </View>
-                );
-              })}
-            </ScrollView>
+                              {sub}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+
+            {/* Lighting Categories Section */}
+            <Text style={styles.sidebarSectionLabel}>CATEGORIES</Text>
+            {MAIN_CATEGORIES.map((cat) => {
+              const catActive =
+                filters.brands.length === 0 &&
+                filters.categories.includes(cat.name);
+              return (
+                <Pressable
+                  key={cat.slug}
+                  onPress={() => handleSelectCategory(cat.name)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: catActive }}
+                  style={[
+                    styles.sidebarItem,
+                    catActive && styles.sidebarItemActive,
+                  ]}
+                >
+                  {catActive ? <View style={styles.activeGoldBar} /> : null}
+                  <Text
+                    style={[
+                      styles.sidebarLabel,
+                      catActive && styles.sidebarLabelActive,
+                    ]}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {cat.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* Right Scrollable Product Pane (Pure White Merged Surface) */}
+        <View style={styles.detailPane}>
+          <View style={styles.paneMetaRow}>
+            <Text style={styles.paneCountText} numberOfLines={1}>
+              {displayedLoading && displayedProducts.length === 0
+                ? 'Loading...'
+                : `${displayedTotal ?? displayedProducts.length}${
+                    displayedTotal === null && displayedHasMore ? '+' : ''
+                  } ${(displayedTotal ?? displayedProducts.length) === 1 ? 'item' : 'items'}`}
+            </Text>
+            {!isAllSelected ? (
+              <Pressable onPress={handleSelectAllProducts} hitSlop={8}>
+                <Text style={styles.paneResetText}>Show all</Text>
+              </Pressable>
+            ) : null}
           </View>
 
-          <Pressable
-            style={styles.drawerBackdrop}
-            onPress={() => setSidePanelOpen(false)}
-          />
+          {displayedLoading && displayedProducts.length === 0 ? (
+            <TwoDotPulseLoader label={`Loading ${activeHeading}...`} />
+          ) : displayedProducts.length === 0 ? (
+            <EmptyState
+              icon="search"
+              title="No matching products"
+              message="Try another brand/category or clear active filters."
+              actionLabel={
+                activeFilterCount > 0 || searchText ? 'Reset Filters' : undefined
+              }
+              onAction={() => {
+                resetFilters();
+                setSearchText('');
+              }}
+            />
+          ) : (
+            <FlatList
+              key={`products-${viewMode}-${activeColumns}`}
+              data={displayedProducts}
+              keyExtractor={(item) => item.id}
+              renderItem={renderItem}
+              numColumns={activeColumns}
+              contentContainerStyle={styles.listContent}
+              columnWrapperStyle={
+                activeColumns > 1 ? styles.columnWrapper : undefined
+              }
+              showsVerticalScrollIndicator={false}
+              refreshing={displayedRefreshing}
+              onRefresh={handleRefresh}
+              onEndReached={handleLoadMore}
+              onEndReachedThreshold={0.4}
+              ListFooterComponent={
+                <PaginationFooter
+                  isLoadingMore={displayedLoadingMore}
+                  hasMore={displayedHasMore}
+                  loadedCount={displayedProducts.length}
+                  totalCount={displayedTotal}
+                />
+              }
+              initialNumToRender={10}
+              maxToRenderPerBatch={10}
+              windowSize={7}
+            />
+          )}
         </View>
-      </Modal>
+      </View>
 
       {/* Sort Modal */}
       <Modal
@@ -616,7 +676,7 @@ export default function ProductsScreen() {
                     {opt.label}
                   </Text>
                   {selected && (
-                    <Icon name="check" size={18} color={Palette.textPrimary} />
+                    <Icon name="check" size={18} color={Palette.accentPrimary} />
                   )}
                 </Pressable>
               );
@@ -638,86 +698,84 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Palette.border,
     paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.sm,
-    gap: Spacing.sm,
+    paddingBottom: Spacing.xs,
+    gap: Spacing.xs,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-  },
-  title: {
-    ...Typography.h1,
-    color: Palette.textPrimary,
-  },
-  countText: {
-    ...Typography.caption,
-    color: Palette.textSecondary,
-  },
-  searchBar: {
+  searchHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Palette.surfaceSecondary,
-    borderRadius: Radii.sm,
+    gap: Spacing.xs,
+  },
+  viewToggleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.canvas,
     borderWidth: 1,
     borderColor: Palette.border,
-    paddingHorizontal: Spacing.sm,
-    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolbarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 2,
     gap: Spacing.xs,
   },
-  searchInput: {
+  activeHeading: {
+    ...Typography.captionMedium,
+    fontSize: 13,
+    color: Palette.textPrimary,
     flex: 1,
-    ...Typography.body,
-    color: Palette.textPrimary,
-    paddingVertical: 0,
   },
-  controlsRow: {
+  toolbarActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
-    flexWrap: 'wrap',
   },
-  controlBtn: {
+  toolbarItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: Radii.sm,
-    borderWidth: 1,
-    borderColor: Palette.borderStrong,
-    backgroundColor: Palette.background,
+    gap: 3,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
   },
-  controlBtnActive: {
-    backgroundColor: Palette.buttonPrimary,
-    borderColor: Palette.buttonPrimary,
+  toolbarFilterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingLeft: Spacing.xs,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: Palette.borderStrong,
   },
-  controlBtnText: {
+  toolbarText: {
     ...Typography.captionMedium,
     color: Palette.textPrimary,
   },
-  controlBtnTextActive: {
-    ...Typography.captionMedium,
-    color: Palette.buttonText,
+  toolbarTextActive: {
+    color: Palette.accentPrimary,
   },
   chipsRow: {
     gap: Spacing.xs,
     paddingTop: 2,
+    paddingBottom: 4,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Palette.surfaceSecondary,
+    backgroundColor: Palette.accentPrimarySoft,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Palette.border,
-    paddingVertical: 5,
-    paddingHorizontal: Spacing.sm,
+    borderColor: Palette.accentPrimary,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
   },
   chipText: {
-    ...Typography.caption,
-    color: Palette.textPrimary,
+    ...Typography.captionMedium,
+    color: Palette.accentPrimary,
   },
   clearChip: {
     justifyContent: 'center',
@@ -728,97 +786,128 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     textDecorationLine: 'underline',
   },
+  splitContainer: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  sidebar: {
+    width: '27%',
+    minWidth: 96,
+    maxWidth: 172,
+    backgroundColor: Palette.canvas,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: Palette.border,
+  },
+  sidebarScroll: {
+    paddingBottom: Spacing.xxl,
+  },
+  sidebarSectionLabel: {
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: Palette.textMuted,
+    letterSpacing: 0.8,
+    paddingHorizontal: 10,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  sidebarItem: {
+    position: 'relative',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    backgroundColor: Palette.canvas,
+  },
+  sidebarBrandRow: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Palette.canvas,
+  },
+  sidebarBrandTap: {
+    flex: 1,
+    paddingVertical: 11,
+    paddingLeft: 10,
+    paddingRight: 4,
+  },
+  sidebarExpandBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sidebarSubGroup: {
+    backgroundColor: '#EFEFEF',
+  },
+  sidebarSubItem: {
+    position: 'relative',
+    paddingVertical: 9,
+    paddingLeft: 14,
+    paddingRight: 8,
+  },
+  sidebarItemActive: {
+    backgroundColor: Palette.background,
+  },
+  activeGoldBar: {
+    position: 'absolute',
+    left: 0,
+    top: 8,
+    bottom: 8,
+    width: 3,
+    borderTopRightRadius: 2,
+    borderBottomRightRadius: 2,
+    backgroundColor: Palette.accentPrimary,
+  },
+  sidebarLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    color: Palette.textSecondary,
+  },
+  sidebarSubLabel: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '400',
+    color: Palette.textSecondary,
+  },
+  sidebarLabelActive: {
+    color: Palette.accentPrimary,
+    fontWeight: '700',
+  },
+  detailPane: {
+    flex: 1,
+    backgroundColor: Palette.background,
+  },
+  paneMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.sm,
+    paddingTop: Spacing.xs,
+    paddingBottom: 4,
+  },
+  paneCountText: {
+    fontSize: 11.5,
+    color: Palette.textMuted,
+  },
+  paneResetText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: Palette.accentPrimary,
+  },
   listContent: {
-    padding: Spacing.md,
+    paddingHorizontal: Spacing.xs,
+    paddingTop: 4,
     paddingBottom: Spacing.xl,
+  },
+  cardSlot: {
+    marginBottom: Spacing.xs,
   },
   columnWrapper: {
     justifyContent: 'space-between',
-    marginBottom: Spacing.sm,
   },
   pressed: {
     opacity: 0.78,
-  },
-  drawerOverlay: {
-    flex: 1,
-    flexDirection: 'row',
-    backgroundColor: Palette.overlayDark,
-  },
-  drawerPanel: {
-    width: 300,
-    maxWidth: '82%',
-    backgroundColor: Palette.background,
-    height: '100%',
-    borderRightWidth: 1,
-    borderRightColor: Palette.border,
-    paddingHorizontal: Spacing.md,
-    paddingBottom: Spacing.xl,
-  },
-  drawerBackdrop: {
-    flex: 1,
-  },
-  drawerHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: Spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Palette.border,
-  },
-  drawerTitle: {
-    ...Typography.h3,
-    color: Palette.textPrimary,
-  },
-  drawerScroll: {
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xxl,
-    gap: Spacing.xs,
-  },
-  allProductsRow: {
-    paddingVertical: 10,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: Radii.xs,
-  },
-  allProductsText: {
-    ...Typography.bodyMedium,
-    color: Palette.textPrimary,
-  },
-  drawerBrandBlock: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.border,
-    paddingTop: Spacing.xs,
-  },
-  drawerBrandHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: Spacing.xs,
-  },
-  drawerBrandName: {
-    ...Typography.bodyMedium,
-    color: Palette.textPrimary,
-  },
-  drawerSubList: {
-    paddingLeft: Spacing.sm,
-    gap: 2,
-    paddingBottom: Spacing.xs,
-  },
-  drawerSubItem: {
-    paddingVertical: 8,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: Radii.xs,
-  },
-  drawerSubText: {
-    ...Typography.caption,
-    color: Palette.textSecondary,
-  },
-  drawerItemActive: {
-    backgroundColor: Palette.buttonPrimary,
-  },
-  drawerItemTextActive: {
-    color: Palette.buttonText,
-    fontWeight: '600',
   },
   modalBackdrop: {
     flex: 1,
@@ -830,7 +919,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: Radii.lg,
     borderTopRightRadius: Radii.lg,
     padding: Spacing.lg,
-    paddingBottom: Spacing.xxl,
+    paddingBottom: Spacing.xl,
     gap: Spacing.xs,
   },
   modalTitle: {
@@ -843,15 +932,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Palette.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Palette.border,
   },
   sortOptionText: {
     ...Typography.body,
-    color: Palette.textSecondary,
+    color: Palette.textPrimary,
   },
   sortOptionTextActive: {
-    ...Typography.bodyMedium,
-    color: Palette.textPrimary,
+    color: Palette.accentPrimary,
+    fontWeight: '700',
   },
 });

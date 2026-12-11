@@ -1,14 +1,22 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import React, { useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  FadeInView,
+  SearchPillBar,
+  SectionDivider,
+} from '@/components/ui/DesignPatterns';
 import { Icon } from '@/components/ui/Icon';
 import { ProductCard } from '@/components/ui/ProductCard';
 import { OfflineBanner } from '@/components/ui/StateViews';
@@ -16,15 +24,34 @@ import { COMPANY_CONFIG } from '@/config/company';
 import { useAppState } from '@/context/AppStateContext';
 import { BRANDS, MAIN_CATEGORIES } from '@/data/catalog';
 import { useResponsive } from '@/hooks/useResponsive';
-import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
+import {
+  Elevation,
+  Palette,
+  Radii,
+  Spacing,
+  Typography,
+} from '@/theme/tokens';
+
+interface HeroSlide {
+  id: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  imageUrl: string;
+  onPress: () => void;
+}
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const heroScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const categoryScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+
   const {
     isTablet,
     numColumns,
-    heroHeight,
     categoryCardSize,
     maxContentWidth,
     scaleFont,
@@ -36,6 +63,68 @@ export default function HomeScreen() {
     toggleQuickCart,
     isOfflineFallback,
   } = useAppState();
+
+  const effectiveContentWidth = isTablet
+    ? Math.min(windowWidth, maxContentWidth)
+    : windowWidth;
+  const slideWidth = Math.max(260, effectiveContentWidth - Spacing.md * 2);
+  const carouselHeight = isTablet ? 280 : 210;
+
+  const heroSlides = useMemo<HeroSlide[]>(
+    () => [
+      {
+        id: 'architectural',
+        eyebrow: 'ARCHITECTURAL & LED LIGHTING',
+        title: 'Light that defines your space.',
+        subtitle: 'Residential, commercial & exterior luminaires engineered since 2007.',
+        ctaLabel: 'Explore Collection',
+        imageUrl: COMPANY_CONFIG.heroImageUrl,
+        onPress: () => router.push('/(tabs)/products'),
+      },
+      {
+        id: 'designer',
+        eyebrow: 'DESIGNER LUMINAIRES',
+        title: 'Precision modern fixtures.',
+        subtitle: 'Magnetic tracks, anti-glare downlights, and statement pendants.',
+        ctaLabel: 'Browse Products',
+        imageUrl: COMPANY_CONFIG.secondaryHeroImageUrl,
+        onPress: () => router.push('/(tabs)/products'),
+      },
+      {
+        id: 'commercial',
+        eyebrow: 'PROJECT & B2B SUPPLY',
+        title: 'Three curated lighting brands.',
+        subtitle: 'Cayman Newlight, Hyundai Lighting & Luceva under one roof.',
+        ctaLabel: 'Our Story',
+        imageUrl: COMPANY_CONFIG.heroImageUrl,
+        onPress: () => router.push('/(tabs)/about'),
+      },
+    ],
+    []
+  );
+
+  // Subtle auto-advance for hero carousel
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setActiveSlide((prev) => {
+        const next = (prev + 1) % heroSlides.length;
+        heroScrollRef.current?.scrollTo({
+          x: next * slideWidth,
+          animated: true,
+        });
+        return next;
+      });
+    }, 5500);
+    return () => clearInterval(interval);
+  }, [heroSlides.length, slideWidth]);
+
+  const handleHeroScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offsetX = e.nativeEvent.contentOffset.x;
+    const index = Math.round(offsetX / slideWidth);
+    if (index >= 0 && index < heroSlides.length) {
+      setActiveSlide(index);
+    }
+  };
 
   const featuredProducts = useMemo(() => {
     const target = isTablet ? 8 : 6;
@@ -57,40 +146,53 @@ export default function HomeScreen() {
     return byBrand.slice(0, target);
   }, [products, isTablet]);
 
+  const containerConstraint = isTablet
+    ? {
+        maxWidth: maxContentWidth,
+        width: '100%' as const,
+        alignSelf: 'center' as const,
+      }
+    : undefined;
+
   return (
     <View style={styles.screen}>
-      {/* A. Minimal Header */}
+      {/* A. Top Chrome with Integrated Multimodal Pill Search Bar */}
       <View style={[styles.header, { paddingTop: insets.top + Spacing.xs }]}>
-        <View style={styles.headerLeft}>
+        <Pressable
+          onPress={() => router.push('/(tabs)/about')}
+          accessibilityRole="button"
+          accessibilityLabel="About Cayman Lighting"
+          style={styles.logoBadge}
+        >
           <Image
             source={{ uri: COMPANY_CONFIG.logoUrl }}
             style={styles.logo}
             contentFit="contain"
             cachePolicy="memory-disk"
           />
-          <Text style={styles.brandWordmark}>{COMPANY_CONFIG.name}</Text>
-        </View>
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => router.push('/search')}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Search products"
-            style={styles.iconBtn}
-          >
-            <Icon name="search" size={20} color={Palette.textPrimary} />
-          </Pressable>
-          <Pressable
-            onPress={() => router.push('/(tabs)/cart')}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Open cart"
-            style={styles.iconBtn}
-          >
-            <Icon name="cart" size={20} color={Palette.textPrimary} />
-            {cartCount > 0 && <View style={styles.dotBadge} />}
-          </Pressable>
-        </View>
+        </Pressable>
+
+        <SearchPillBar
+          placeholder="Search for products"
+          onPress={() => router.push('/search')}
+        />
+
+        <Pressable
+          onPress={() => router.push('/(tabs)/cart')}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Open cart"
+          style={styles.iconBtn}
+        >
+          <Icon name="cart" size={20} color={Palette.textPrimary} />
+          {cartCount > 0 ? (
+            <View style={styles.headerBadge}>
+              <Text style={styles.headerBadgeText}>
+                {cartCount > 9 ? '9+' : cartCount}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
       </View>
 
       {isOfflineFallback && <OfflineBanner />}
@@ -99,84 +201,95 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* B. Hero Section */}
-        <View style={[styles.heroContainer, { height: heroHeight }]}>
-          <Image
-            source={{ uri: COMPANY_CONFIG.heroImageUrl }}
-            style={styles.heroImage}
-            contentFit="cover"
-            transition={250}
-            cachePolicy="memory-disk"
-          />
-          <View style={styles.heroScrim} />
-          <View
-            style={[
-              styles.heroOverlay,
-              isTablet && {
-                maxWidth: maxContentWidth,
-                alignSelf: 'center',
-                width: '100%',
-              },
-            ]}
-          >
-            <Text style={[styles.heroEyebrow, { fontSize: scaleFont(11) }]}>
-              ARCHITECTURAL &amp; LED LIGHTING
-            </Text>
-            <Text
-              style={[
-                styles.heroTitle,
-                { fontSize: scaleFont(32), lineHeight: scaleFont(38) },
-              ]}
+        {/* B. Rounded Hero Carousel with Pagination Dots */}
+        <FadeInView style={[styles.carouselSection, containerConstraint]}>
+          <View style={[styles.carouselFrame, { height: carouselHeight }]}>
+            <ScrollView
+              ref={heroScrollRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={handleHeroScrollEnd}
+              scrollEventThrottle={16}
             >
-              Light that defines your space.
-            </Text>
-            <Text
-              style={[
-                styles.heroSubtitle,
-                { fontSize: scaleFont(15), lineHeight: scaleFont(22) },
-              ]}
-            >
-              Explore thoughtfully designed lighting solutions for every environment.
-            </Text>
-            <Pressable
-              onPress={() => router.push('/(tabs)/products')}
-              accessibilityRole="button"
-              accessibilityLabel="Explore Collection"
-              style={({ pressed }) => [
-                styles.heroCta,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.heroCtaText}>Explore Collection</Text>
-              <Icon name="arrowRight" size={16} color={Palette.textPrimary} />
-            </Pressable>
+              {heroSlides.map((slide) => (
+                <Pressable
+                  key={slide.id}
+                  onPress={slide.onPress}
+                  style={[
+                    styles.slideCard,
+                    { width: slideWidth, height: carouselHeight },
+                  ]}
+                >
+                  <Image
+                    source={{ uri: slide.imageUrl }}
+                    style={styles.heroImage}
+                    contentFit="cover"
+                    transition={250}
+                    cachePolicy="memory-disk"
+                  />
+                  <View style={styles.heroScrim} />
+                  <View style={styles.heroOverlay}>
+                    <Text style={styles.heroEyebrow}>{slide.eyebrow}</Text>
+                    <Text
+                      style={[
+                        styles.heroTitle,
+                        { fontSize: scaleFont(22), lineHeight: scaleFont(28) },
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {slide.title}
+                    </Text>
+                    <Text style={styles.heroSubtitle} numberOfLines={2}>
+                      {slide.subtitle}
+                    </Text>
+                    <View style={styles.heroCta}>
+                      <Text style={styles.heroCtaText}>{slide.ctaLabel}</Text>
+                      <Icon
+                        name="arrowRight"
+                        size={14}
+                        color={Palette.textPrimary}
+                      />
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            {/* Elongated active gold pill + circular inactive dots */}
+            <View style={styles.dotsRow} pointerEvents="box-none">
+              {heroSlides.map((slide, idx) => {
+                const isActive = idx === activeSlide;
+                return (
+                  <Pressable
+                    key={slide.id}
+                    onPress={() => {
+                      setActiveSlide(idx);
+                      heroScrollRef.current?.scrollTo({
+                        x: idx * slideWidth,
+                        animated: true,
+                      });
+                    }}
+                    hitSlop={6}
+                    accessibilityLabel={`Go to slide ${idx + 1}`}
+                    style={[
+                      styles.dot,
+                      isActive ? styles.dotActive : styles.dotInactive,
+                    ]}
+                  />
+                );
+              })}
+            </View>
           </View>
-        </View>
+        </FadeInView>
 
         {/* C. Browse by Category */}
-        <View
-          style={[
-            styles.section,
-            isTablet && {
-              maxWidth: maxContentWidth,
-              width: '100%',
-              alignSelf: 'center',
-            },
-          ]}
-        >
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
-              Browse by Category
-            </Text>
-            <Pressable
-              onPress={() => router.push('/(tabs)/categories')}
-              hitSlop={8}
-              style={styles.seeAllBtn}
-            >
-              <Text style={styles.seeAll}>All Categories</Text>
-              <Text style={styles.seeAllArrow}>&gt;</Text>
-            </Pressable>
-          </View>
+        <View style={[styles.section, containerConstraint]}>
+          <SectionDivider
+            title="Categories"
+            actionLabel="All ›"
+            onAction={() => router.push('/(tabs)/categories')}
+          />
 
           <View style={styles.sliderWrapper}>
             <ScrollView
@@ -196,14 +309,17 @@ export default function HomeScreen() {
                   }
                   style={({ pressed }) => [
                     styles.categoryCard,
-                    { width: categoryCardSize },
+                    { width: Math.min(categoryCardSize, 98) },
                     pressed && styles.pressed,
                   ]}
                 >
                   <View
                     style={[
                       styles.categoryImageBox,
-                      { width: categoryCardSize, height: categoryCardSize },
+                      {
+                        width: Math.min(categoryCardSize, 98),
+                        height: Math.min(categoryCardSize, 98),
+                      },
                     ]}
                   >
                     {cat.imageUrl ? (
@@ -214,46 +330,25 @@ export default function HomeScreen() {
                         cachePolicy="memory-disk"
                       />
                     ) : (
-                      <Icon name="grid" size={26} color={Palette.textPrimary} />
+                      <Icon name="grid" size={24} color={Palette.textPrimary} />
                     )}
                   </View>
-                  <Text style={styles.categoryName} numberOfLines={1}>
+                  <Text
+                    style={styles.categoryName}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
                     {cat.name}
                   </Text>
                 </Pressable>
               ))}
             </ScrollView>
-
-            <Pressable
-              onPress={() =>
-                categoryScrollRef.current?.scrollTo({ x: 260, animated: true })
-              }
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Scroll categories"
-              style={styles.sliderNextBtn}
-            >
-              <Text style={styles.sliderNextText}>&gt;</Text>
-            </Pressable>
           </View>
         </View>
 
-        {/* D. Shop by Brand */}
-        <View
-          style={[
-            styles.section,
-            isTablet && {
-              maxWidth: maxContentWidth,
-              width: '100%',
-              alignSelf: 'center',
-            },
-          ]}
-        >
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
-              Our Brands
-            </Text>
-          </View>
+        {/* D. Our Brands */}
+        <View style={[styles.section, containerConstraint]}>
+          <SectionDivider title="Our Brands" />
           <View style={styles.brandList}>
             {BRANDS.map((brand) => (
               <Pressable
@@ -278,35 +373,20 @@ export default function HomeScreen() {
                 <Icon
                   name="arrowRight"
                   size={18}
-                  color={Palette.textSecondary}
+                  color={Palette.accentPrimary}
                 />
               </Pressable>
             ))}
           </View>
         </View>
 
-        {/* E. Featured Products */}
-        <View
-          style={[
-            styles.section,
-            isTablet && {
-              maxWidth: maxContentWidth,
-              width: '100%',
-              alignSelf: 'center',
-            },
-          ]}
-        >
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { fontSize: scaleFont(20) }]}>
-              Featured Luminaires
-            </Text>
-            <Pressable
-              onPress={() => router.push('/(tabs)/products')}
-              hitSlop={8}
-            >
-              <Text style={styles.seeAll}>View Catalogue</Text>
-            </Pressable>
-          </View>
+        {/* H. Hot Products 2-Column Elevated Grid */}
+        <View style={[styles.section, containerConstraint]}>
+          <SectionDivider
+            title="Hot Products"
+            actionLabel="All ›"
+            onAction={() => router.push('/(tabs)/products')}
+          />
 
           <View style={styles.productGrid}>
             {featuredProducts.map((product) => (
@@ -339,36 +419,29 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.background,
+    backgroundColor: Palette.canvas,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: Spacing.xs,
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.sm,
     backgroundColor: Palette.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Palette.border,
   },
-  headerLeft: {
-    flexDirection: 'row',
+  logoBadge: {
+    backgroundColor: Palette.accentPrimary,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 7,
+    paddingVertical: 5,
     alignItems: 'center',
-    gap: Spacing.xs,
+    justifyContent: 'center',
   },
   logo: {
-    width: 34,
-    height: 24,
-  },
-  brandWordmark: {
-    ...Typography.h3,
-    color: Palette.textPrimary,
-    letterSpacing: -0.2,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
+    width: 30,
+    height: 18,
   },
   iconBtn: {
     width: 36,
@@ -377,22 +450,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
-  dotBadge: {
+  headerBadge: {
     position: 'absolute',
-    top: 7,
-    right: 6,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: Palette.textPrimary,
+    top: 2,
+    right: 1,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: Palette.accentPrimary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  headerBadgeText: {
+    color: Palette.buttonText,
+    fontSize: 9,
+    fontWeight: '700',
   },
   scrollContent: {
-    paddingBottom: Spacing.xl,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xxl,
   },
-  heroContainer: {
-    height: 410,
+  carouselSection: {
+    paddingHorizontal: Spacing.md,
+  },
+  carouselFrame: {
+    borderRadius: Radii.md,
+    overflow: 'hidden',
     position: 'relative',
     backgroundColor: Palette.textPrimary,
+    ...Elevation.card,
+  },
+  slideCard: {
+    position: 'relative',
   },
   heroImage: {
     width: '100%',
@@ -404,110 +494,88 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(12, 12, 12, 0.48)',
+    backgroundColor: 'rgba(12, 12, 12, 0.5)',
   },
   heroOverlay: {
     position: 'absolute',
-    left: Spacing.lg,
-    right: Spacing.lg,
-    bottom: Spacing.xl,
-    gap: Spacing.xs,
+    left: Spacing.md,
+    right: Spacing.md,
+    bottom: Spacing.lg,
+    gap: 5,
   },
   heroEyebrow: {
-    ...Typography.micro,
-    color: 'rgba(255, 255, 255, 0.8)',
-    letterSpacing: 1.4,
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: Palette.accentOnDark,
+    letterSpacing: 1.2,
   },
   heroTitle: {
     ...Typography.heroTitle,
     color: Palette.buttonText,
   },
   heroSubtitle: {
-    ...Typography.body,
+    ...Typography.caption,
     color: 'rgba(255, 255, 255, 0.88)',
-    marginBottom: Spacing.xs,
   },
   heroCta: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: 6,
     backgroundColor: Palette.background,
-    paddingVertical: 12,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: Radii.sm,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: Radii.pill,
+    marginTop: 4,
   },
   heroCtaText: {
-    ...Typography.bodyMedium,
+    ...Typography.captionMedium,
     color: Palette.textPrimary,
   },
-  section: {
-    marginTop: Spacing.xl,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
-    marginBottom: Spacing.sm,
-  },
-  sectionTitle: {
-    ...Typography.h2,
-    color: Palette.textPrimary,
-  },
-  seeAllBtn: {
+  dotsRow: {
+    position: 'absolute',
+    bottom: 10,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
+    gap: 6,
   },
-  seeAll: {
-    ...Typography.captionMedium,
-    color: Palette.textSecondary,
-    textDecorationLine: 'underline',
+  dot: {
+    height: 6,
+    borderRadius: 3,
   },
-  seeAllArrow: {
-    ...Typography.captionMedium,
-    color: Palette.textSecondary,
+  dotActive: {
+    width: 18,
+    backgroundColor: Palette.background,
+  },
+  dotInactive: {
+    width: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+  },
+  section: {
+    marginTop: Spacing.lg,
   },
   sliderWrapper: {
     position: 'relative',
   },
-  sliderNextBtn: {
-    position: 'absolute',
-    right: Spacing.xs,
-    top: 38,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: Palette.overlayLight,
-    borderWidth: 1,
-    borderColor: Palette.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sliderNextText: {
-    ...Typography.bodyMedium,
-    color: Palette.textPrimary,
-    lineHeight: 18,
-  },
   horizontalList: {
     paddingHorizontal: Spacing.md,
-    gap: Spacing.sm,
-  },
-  categoryCard: {
-    width: 112,
     gap: Spacing.xs,
   },
+  categoryCard: {
+    gap: 6,
+    alignItems: 'center',
+  },
   categoryImageBox: {
-    width: 112,
-    height: 112,
-    backgroundColor: Palette.surfaceSecondary,
-    borderRadius: Radii.sm,
-    borderWidth: 1,
-    borderColor: Palette.border,
+    backgroundColor: Palette.background,
+    borderRadius: Radii.md,
     padding: Spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
+    ...Elevation.card,
   },
   categoryImage: {
     width: '100%',
@@ -515,31 +583,28 @@ const styles = StyleSheet.create({
   },
   categoryName: {
     ...Typography.captionMedium,
+    fontSize: 11.5,
     color: Palette.textPrimary,
+    textAlign: 'center',
+    width: '100%',
   },
   brandList: {
     paddingHorizontal: Spacing.md,
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
   brandCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: Spacing.md,
-    backgroundColor: Palette.surfaceSecondary,
-    borderRadius: Radii.sm,
-    borderWidth: 1,
-    borderColor: Palette.border,
+    backgroundColor: Palette.background,
+    borderRadius: Radii.md,
     gap: Spacing.md,
+    ...Elevation.card,
   },
   brandInfo: {
     flex: 1,
-    gap: 4,
-  },
-  brandLogo: {
-    width: 72,
-    height: 24,
-    marginBottom: 4,
+    gap: 3,
   },
   brandName: {
     ...Typography.h3,

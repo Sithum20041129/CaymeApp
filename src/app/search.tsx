@@ -13,7 +13,7 @@ import { Icon } from '@/components/ui/Icon';
 import { ProductCard } from '@/components/ui/ProductCard';
 import {
   EmptyState,
-  LoadingGrid,
+  FullScreenLoader,
   PaginationFooter,
 } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
@@ -137,7 +137,7 @@ export default function SearchScreen() {
           />
         </View>
       ) : isLoading && results.length === 0 ? (
-        <LoadingGrid count={6} />
+        <FullScreenLoader label="Loading..." />
       ) : results.length === 0 ? (
         <EmptyState
           icon="search"
@@ -196,7 +196,7 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.background,
+    backgroundColor: Palette.canvas,
   },
   header: {
     flexDirection: 'row',
@@ -204,6 +204,7 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     paddingHorizontal: Spacing.md,
     paddingBottom: Spacing.sm,
+    backgroundColor: Palette.background,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: Palette.border,
   },
@@ -218,12 +219,12 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Palette.surfaceSecondary,
-    borderRadius: Radii.sm,
+    backgroundColor: Palette.canvas,
+    borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Palette.border,
-    paddingHorizontal: Spacing.sm,
-    height: 42,
+    paddingHorizontal: 14,
+    height: 40,
     gap: Spacing.xs,
   },
   input: {

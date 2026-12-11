@@ -4,6 +4,15 @@ import { PrimaryButton } from '@/components/ui/Buttons';
 import { AppIconName, Icon } from '@/components/ui/Icon';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 
+export function FullScreenLoader({ label = 'Loading...' }: { label?: string }) {
+  return (
+    <View style={styles.fullLoader}>
+      <ActivityIndicator size="large" color={Palette.accentPrimary} />
+      <Text style={styles.fullLoaderText}>{label}</Text>
+    </View>
+  );
+}
+
 export function LoadingGrid({ count = 6 }: { count?: number }) {
   const items = Array.from({ length: count });
   return (
@@ -121,6 +130,17 @@ export function PaginationFooter({
 }
 
 const styles = StyleSheet.create({
+  fullLoader: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.xxl,
+    gap: Spacing.sm,
+  },
+  fullLoaderText: {
+    ...Typography.captionMedium,
+    color: Palette.textSecondary,
+  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

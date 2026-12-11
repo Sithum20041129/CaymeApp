@@ -10,7 +10,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const CACHE_KEY = '@cayman_catalogue_cache_v2';
 const FILTER_META_CACHE_KEY = '@cayman_filter_meta_v1';
-const BASE_URL = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
+const DEFAULT_API_URL = 'https://cayme-api.ghyasirusanjaya.workers.dev';
+const BASE_URL = (
+  process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL
+).replace(/\/+$/, '');
 
 export const DEFAULT_PAGE_SIZE = 20;
 

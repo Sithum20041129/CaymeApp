@@ -12,16 +12,16 @@ export default function TabsLayout() {
   const { cartCount } = useAppState();
   const { isTablet } = useResponsive();
 
-  const baseBarHeight =
-    Platform.OS === 'web' ? 68 : Platform.OS === 'ios' ? 58 : 66;
-  const bottomPad = Math.max(insets.bottom, 10);
+  const isWeb = Platform.OS === 'web';
+  const baseBarHeight = isWeb ? 64 : Platform.OS === 'ios' ? 58 : 66;
+  const bottomPad = isWeb ? 8 : Math.max(insets.bottom, 10);
 
   return (
     <Tabs
       backBehavior="history"
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Palette.textPrimary,
+        tabBarActiveTintColor: Palette.accentPrimary,
         tabBarInactiveTintColor: Palette.textSecondary,
         tabBarStyle: {
           backgroundColor: Palette.background,
@@ -29,18 +29,25 @@ export default function TabsLayout() {
           borderTopWidth: StyleSheet.hairlineWidth,
           height: baseBarHeight + insets.bottom,
           paddingBottom: bottomPad,
-          paddingTop: 8,
+          paddingTop: isWeb ? 6 : 8,
           elevation: 0,
         },
         tabBarItemStyle: {
           justifyContent: 'center',
           alignItems: 'center',
-          paddingVertical: 2,
+          paddingVertical: isWeb ? 0 : 2,
         },
+        tabBarIconStyle: isWeb
+          ? {
+              flex: 0,
+              height: isTablet ? 24 : 22,
+              marginBottom: 2,
+            }
+          : undefined,
         tabBarLabelStyle: {
-          fontSize: isTablet ? 13 : 11,
-          lineHeight: isTablet ? 16 : 14,
-          fontWeight: '500',
+          fontSize: isTablet ? 12 : 10.5,
+          lineHeight: isTablet ? 15 : 13,
+          fontWeight: '600',
           letterSpacing: 0.1,
           marginTop: 2,
         },
@@ -54,7 +61,8 @@ export default function TabsLayout() {
             <Icon
               name="home"
               size={isTablet ? 23 : 21}
-              color={focused ? Palette.textPrimary : Palette.textSecondary}
+              color={focused ? Palette.accentPrimary : Palette.textSecondary}
+              filled={focused}
             />
           ),
         }}
@@ -67,7 +75,8 @@ export default function TabsLayout() {
             <Icon
               name="grid"
               size={isTablet ? 23 : 21}
-              color={focused ? Palette.textPrimary : Palette.textSecondary}
+              color={focused ? Palette.accentPrimary : Palette.textSecondary}
+              filled={focused}
             />
           ),
         }}
@@ -81,12 +90,13 @@ export default function TabsLayout() {
               <Icon
                 name="cart"
                 size={isTablet ? 23 : 21}
-                color={focused ? Palette.buttonPrimary : Palette.textSecondary}
+                color={focused ? Palette.accentPrimary : Palette.textSecondary}
+                filled={focused}
               />
               {cartCount > 0 && (
                 <View style={styles.badge}>
                   <Text style={styles.badgeText}>
-                    {cartCount > 9 ? '9+' : cartCount}
+                    {cartCount > 99 ? '99+' : cartCount}
                   </Text>
                 </View>
               )}
@@ -102,16 +112,17 @@ export default function TabsLayout() {
             <Icon
               name="contact"
               size={isTablet ? 23 : 21}
-              color={focused ? Palette.textPrimary : Palette.textSecondary}
+              color={focused ? Palette.accentPrimary : Palette.textSecondary}
+              filled={focused}
             />
           ),
         }}
       />
 
       {/* Hidden nested routes that keep the bottom tab bar visible */}
+      <Tabs.Screen name="categories" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="product/[id]" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="category/[slug]" options={{ tabBarItemStyle: { display: 'none' } }} />
-      <Tabs.Screen name="categories" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="brand/[slug]" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="about" options={{ tabBarItemStyle: { display: 'none' } }} />
       <Tabs.Screen name="privacy" options={{ tabBarItemStyle: { display: 'none' } }} />
@@ -126,14 +137,14 @@ const styles = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: -4,
-    right: -8,
+    right: -9,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: Palette.textPrimary,
+    backgroundColor: Palette.accentPrimary,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
   },
   badgeText: {
     color: Palette.buttonText,

@@ -114,40 +114,37 @@ export function ProductImage({
   const isSvg = Boolean(uri && uri.toLowerCase().split('?')[0].endsWith('.svg'));
   const needsIosSvgExtract = Platform.OS === 'ios' && isSvg;
 
-  const [hasError, setHasError] = useState(false);
-  const [resolvedUri, setResolvedUri] = useState<string | undefined>(() => {
-    if (!uri) return undefined;
-    if (needsIosSvgExtract) {
-      return iosSvgCache.get(uri);
-    }
-    return uri;
-  });
+  const [imgState, setImgState] = useState<{
+    uri: string | undefined;
+    resolvedUri: string | undefined;
+    hasError: boolean;
+  }>(() => ({
+    uri,
+    resolvedUri: !uri
+      ? undefined
+      : needsIosSvgExtract
+        ? iosSvgCache.get(uri)
+        : uri,
+    hasError: false,
+  }));
 
   useEffect(() => {
-    setHasError(false);
-    if (!uri) {
-      setResolvedUri(undefined);
-      return;
-    }
-    if (!needsIosSvgExtract) {
-      setResolvedUri(uri);
+    if (!uri || !needsIosSvgExtract) {
       return;
     }
 
     const cached = iosSvgCache.get(uri);
     if (cached) {
-      setResolvedUri(cached);
       return;
     }
 
     let cancelled = false;
-    setResolvedUri(undefined);
     resolveIosSvgUri(uri).then((extracted) => {
       if (!cancelled) {
         if (extracted) {
-          setResolvedUri(extracted);
+          setImgState({ uri, resolvedUri: extracted, hasError: false });
         } else {
-          setHasError(true);
+          setImgState({ uri, resolvedUri: undefined, hasError: true });
         }
       }
     });
@@ -156,6 +153,14 @@ export function ProductImage({
       cancelled = true;
     };
   }, [uri, needsIosSvgExtract]);
+
+  const isSameUri = imgState.uri === uri;
+  const hasError = isSameUri ? imgState.hasError : false;
+  const resolvedUri = !uri
+    ? undefined
+    : !needsIosSvgExtract
+      ? uri
+      : (iosSvgCache.get(uri) ?? (isSameUri ? imgState.resolvedUri : undefined));
 
   if (!uri || hasError) {
     return (
@@ -185,7 +190,9 @@ export function ProductImage({
       contentFit={contentFit}
       transition={transition}
       cachePolicy={isDataUri ? 'none' : 'memory-disk'}
-      onError={() => setHasError(true)}
+      onError={() =>
+        setImgState({ uri, resolvedUri: undefined, hasError: true })
+      }
     />
   );
 }

@@ -2,7 +2,7 @@ import { PrimaryButton } from '@/components/ui/Buttons';
 import { Icon } from '@/components/ui/Icon';
 import { COMPANY_CONFIG } from '@/config/company';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
-import { openGeneralEnquiry } from '@/utils/whatsapp';
+import { openEmailEnquiry, openGeneralEnquiry } from '@/utils/whatsapp';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import {
@@ -19,7 +19,10 @@ export default function ContactScreen() {
   const insets = useSafeAreaInsets();
 
   const handleOpenEmail = () => {
-    Linking.openURL(`mailto:${COMPANY_CONFIG.email}`).catch(() => { });
+    openEmailEnquiry(
+      `General Enquiry — ${COMPANY_CONFIG.name}`,
+      `Hello ${COMPANY_CONFIG.name},\n\nI would like to enquire about your lighting products and solutions.\n\nThank you.`
+    ).catch(() => {});
   };
 
   const handleOpenWebsite = () => {
@@ -44,7 +47,7 @@ export default function ContactScreen() {
       >
         {/* Primary WhatsApp Enquiry */}
         <View style={styles.heroCard}>
-          <Text style={styles.heroTitle}>Chat With Us </Text>
+          <Text style={styles.heroTitle}>Chat With Us</Text>
           <Text style={styles.heroText}>
             Speak with our lighting specialists for product availability, technical guidance, or project quotations.
           </Text>
@@ -55,9 +58,6 @@ export default function ContactScreen() {
               <Icon name="whatsapp" size={18} color={Palette.buttonText} />
             }
           />
-          <Text style={styles.configNote}>
-            Configured WhatsApp: {COMPANY_CONFIG.whatsappDisplay}
-          </Text>
         </View>
 
         {/* Verified Channels */}

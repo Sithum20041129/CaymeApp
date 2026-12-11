@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
 import {
@@ -132,10 +131,12 @@ export default function CartScreen() {
           ]}
         >
           <View>
-            <Text style={[styles.title, { fontSize: scaleFont(26) }]}>Cart</Text>
+            <Text style={[styles.title, { fontSize: scaleFont(26) }]}>
+              Enquiry List
+            </Text>
             <Text style={[styles.subtitle, { fontSize: scaleFont(13) }]}>
               {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'} ·{' '}
-              {selectedItems.length} selected for enquiry
+              {selectedItems.length} selected for quotation
             </Text>
           </View>
           <View style={styles.headerRight}>
@@ -151,8 +152,8 @@ export default function CartScreen() {
       {cartItems.length === 0 ? (
         <EmptyState
           icon="cart"
-          title="Your cart is empty"
-          message="Add lighting products to your cart, check the items you want, and send a direct WhatsApp enquiry in one step."
+          title="Your enquiry list is empty"
+          message="Add lighting products to your enquiry list, select the items you need, and request a quotation via WhatsApp."
           actionLabel="Browse Products"
           onAction={() => router.push('/(tabs)/products')}
         />
@@ -199,22 +200,24 @@ export default function CartScreen() {
 
           <View style={styles.footer}>
             <View
-              style={
-                isTablet
-                  ? { maxWidth: maxContentWidth, width: '100%', alignSelf: 'center' }
-                  : undefined
-              }
+              style={[
+                styles.footerActions,
+                isTablet && {
+                  maxWidth: maxContentWidth,
+                  width: '100%',
+                  alignSelf: 'center',
+                },
+              ]}
             >
               <PrimaryButton
                 label={
                   selectedItems.length > 0
-                    ? `Enquire via WhatsApp (${selectedItems.length} ${
-                        selectedItems.length === 1 ? 'item' : 'items'
-                      })`
+                    ? `Enquire via WhatsApp (${selectedItems.length})`
                     : 'Select items to enquire'
                 }
                 disabled={selectedItems.length === 0}
                 onPress={() => openMultipleProductEnquiry(selectedItems)}
+                style={{ flex: 1 }}
                 leftIcon={
                   <Icon name="whatsapp" size={18} color={Palette.buttonText} />
                 }
@@ -390,5 +393,9 @@ const styles = StyleSheet.create({
     borderTopColor: Palette.border,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
+  },
+  footerActions: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
   },
 });

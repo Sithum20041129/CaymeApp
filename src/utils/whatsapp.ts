@@ -1,3 +1,4 @@
+import * as WebBrowser from 'expo-web-browser';
 import { Alert, Linking, Platform } from 'react-native';
 import { COMPANY_CONFIG } from '@/config/company';
 import { CatalogProduct, EnquiryItem, ProductVariant } from '@/types/product';
@@ -66,8 +67,25 @@ export function buildWhatsAppUrl(message: string): string {
   return `https://wa.me/${phone}?text=${encoded}`;
 }
 
-async function openWhatsAppWithMessage(message: string): Promise<boolean> {
-  const url = buildWhatsAppUrl(message);
+export function buildNativeWhatsAppUrl(message: string): string {
+  const phone = COMPANY_CONFIG.whatsappNumber.replace(/[^0-9]/g, '');
+  const encoded = encodeURIComponent(message);
+  return `whatsapp://send?phone=${phone}&text=${encoded}`;
+}
+
+export function buildEmailEnquiryUrl(subject: string, message: string): string {
+  const params = new URLSearchParams({
+    subject,
+    body: message,
+  });
+  return `mailto:${COMPANY_CONFIG.email}?${params.toString()}`;
+}
+
+export async function openEmailEnquiry(
+  subject: string,
+  message: string
+): Promise<boolean> {
+  const url = buildEmailEnquiryUrl(subject, message);
   try {
     const canOpen = await Linking.canOpenURL(url);
     if (canOpen || Platform.OS === 'web') {
@@ -75,14 +93,70 @@ async function openWhatsAppWithMessage(message: string): Promise<boolean> {
       return true;
     }
     Alert.alert(
-      'WhatsApp Unavailable',
-      `Unable to open WhatsApp on this device. You can reach us at ${COMPANY_CONFIG.email} or visit ${COMPANY_CONFIG.websiteUrl}.`
+      'Email Not Configured',
+      `No email client is configured on this device. Please send your enquiry to ${COMPANY_CONFIG.email}.`
     );
     return false;
   } catch {
     Alert.alert(
+      'Could Not Open Email',
+      `Please contact us directly at ${COMPANY_CONFIG.email}.`
+    );
+    return false;
+  }
+}
+
+async function openWhatsAppWithMessage(
+  message: string,
+  _emailSubject: string
+): Promise<boolean> {
+  const webUrl = buildWhatsAppUrl(message);
+  const nativeUrl = buildNativeWhatsAppUrl(message);
+
+  // Web (mobile Safari/Chrome & desktop): open wa.me directly
+  if (Platform.OS === 'web') {
+    try {
+      await Linking.openURL(webUrl);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Step 1: Try launching the native WhatsApp app directly
+  try {
+    if (Platform.OS === 'ios') {
+      const canOpenNative = await Linking.canOpenURL(nativeUrl);
+      if (canOpenNative) {
+        await Linking.openURL(nativeUrl);
+        return true;
+      }
+    } else {
+      // On Android 11+, canOpenURL can falsely return false due to package visibility rules;
+      // invoke openURL directly so Android resolves WhatsApp / WhatsApp Business via Intent.
+      await Linking.openURL(nativeUrl);
+      return true;
+    }
+  } catch {
+    // Fall through to universal https://wa.me link
+  }
+
+  // Step 2: Universal link fallback (works for WhatsApp, WhatsApp Business, and browser)
+  try {
+    await Linking.openURL(webUrl);
+    return true;
+  } catch {
+    // Fall through to in-app browser
+  }
+
+  // Step 3: In-app browser fallback
+  try {
+    await WebBrowser.openBrowserAsync(webUrl);
+    return true;
+  } catch {
+    Alert.alert(
       'Could Not Open WhatsApp',
-      `Please ensure WhatsApp is installed, or contact us via email at ${COMPANY_CONFIG.email}.`
+      `Please message us on WhatsApp at ${COMPANY_CONFIG.whatsappDisplay}.`
     );
     return false;
   }
@@ -94,7 +168,19 @@ export async function openProductEnquiry(
   quantity = 1
 ): Promise<boolean> {
   const message = formatProductEnquiryMessage(product, selectedVariant, quantity);
-  return openWhatsAppWithMessage(message);
+  return openWhatsAppWithMessage(
+    message,
+    `Product Enquiry: ${product.productCode}`
+  );
+}
+
+export async function openProductEmailEnquiry(
+  product: CatalogProduct,
+  selectedVariant?: ProductVariant,
+  quantity = 1
+): Promise<boolean> {
+  const message = formatProductEnquiryMessage(product, selectedVariant, quantity);
+  return openEmailEnquiry(`Product Enquiry: ${product.productCode}`, message);
 }
 
 export async function openMultipleProductEnquiry(
@@ -102,7 +188,21 @@ export async function openMultipleProductEnquiry(
 ): Promise<boolean> {
   if (items.length === 0) return false;
   const message = formatMultipleEnquiryMessage(items);
-  return openWhatsAppWithMessage(message);
+  return openWhatsAppWithMessage(
+    message,
+    `Product Quotation Enquiry (${items.length} ${items.length === 1 ? 'item' : 'items'})`
+  );
+}
+
+export async function openMultipleProductEmailEnquiry(
+  items: EnquiryItem[]
+): Promise<boolean> {
+  if (items.length === 0) return false;
+  const message = formatMultipleEnquiryMessage(items);
+  return openEmailEnquiry(
+    `Product Quotation Enquiry (${items.length} ${items.length === 1 ? 'item' : 'items'})`,
+    message
+  );
 }
 
 export async function openGeneralEnquiry(subject?: string): Promise<boolean> {
@@ -115,5 +215,8 @@ export async function openGeneralEnquiry(subject?: string): Promise<boolean> {
     '',
     'Thank you.',
   ];
-  return openWhatsAppWithMessage(lines.join('\n'));
+  return openWhatsAppWithMessage(
+    lines.join('\n'),
+    subject ? `Enquiry: ${subject}` : `General Enquiry — ${COMPANY_CONFIG.name}`
+  );
 }

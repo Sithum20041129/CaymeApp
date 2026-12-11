@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -86,17 +85,67 @@ export default function ProductDetailScreen() {
     cachedProduct ??
     (fetchedState.id === id ? fetchedState.product ?? undefined : undefined);
 
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
-  const [quantity, setQuantity] = useState(1);
-  const [zoomVisible, setZoomVisible] = useState(false);
+  const [uiState, setUiState] = useState({
+    productId: id ?? '',
+    activeImageIndex: 0,
+    selectedVariantIdx: 0,
+    quantity: 1,
+    zoomVisible: false,
+  });
 
-  // Reset state and scroll position to top whenever navigating to a different product
+  const isSameProduct = uiState.productId === (id ?? '');
+  const activeImageIndex = isSameProduct ? uiState.activeImageIndex : 0;
+  const selectedVariantIdx = isSameProduct ? uiState.selectedVariantIdx : 0;
+  const quantity = isSameProduct ? uiState.quantity : 1;
+  const zoomVisible = isSameProduct ? uiState.zoomVisible : false;
+
+  const setActiveImageIndex = (index: number) =>
+    setUiState((prev) => ({
+      productId: id ?? '',
+      activeImageIndex: index,
+      selectedVariantIdx:
+        prev.productId === (id ?? '') ? prev.selectedVariantIdx : 0,
+      quantity: prev.productId === (id ?? '') ? prev.quantity : 1,
+      zoomVisible: prev.productId === (id ?? '') ? prev.zoomVisible : false,
+    }));
+
+  const setSelectedVariantIdx = (index: number) =>
+    setUiState((prev) => ({
+      productId: id ?? '',
+      activeImageIndex:
+        prev.productId === (id ?? '') ? prev.activeImageIndex : 0,
+      selectedVariantIdx: index,
+      quantity: prev.productId === (id ?? '') ? prev.quantity : 1,
+      zoomVisible: prev.productId === (id ?? '') ? prev.zoomVisible : false,
+    }));
+
+  const setQuantity = (updater: (q: number) => number) =>
+    setUiState((prev) => {
+      const currentQty = prev.productId === (id ?? '') ? prev.quantity : 1;
+      return {
+        productId: id ?? '',
+        activeImageIndex:
+          prev.productId === (id ?? '') ? prev.activeImageIndex : 0,
+        selectedVariantIdx:
+          prev.productId === (id ?? '') ? prev.selectedVariantIdx : 0,
+        quantity: updater(currentQty),
+        zoomVisible: prev.productId === (id ?? '') ? prev.zoomVisible : false,
+      };
+    });
+
+  const setZoomVisible = (visible: boolean) =>
+    setUiState((prev) => ({
+      productId: id ?? '',
+      activeImageIndex:
+        prev.productId === (id ?? '') ? prev.activeImageIndex : 0,
+      selectedVariantIdx:
+        prev.productId === (id ?? '') ? prev.selectedVariantIdx : 0,
+      quantity: prev.productId === (id ?? '') ? prev.quantity : 1,
+      zoomVisible: visible,
+    }));
+
+  // Reset scroll position to top whenever navigating to a different product
   useEffect(() => {
-    setQuantity(1);
-    setSelectedVariantIdx(0);
-    setActiveImageIndex(0);
-    setZoomVisible(false);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
     galleryRef.current?.scrollToOffset({ offset: 0, animated: false });
   }, [id]);
@@ -172,9 +221,13 @@ export default function ProductDetailScreen() {
   const handleAddToCart = () => {
     addToCart(product, selectedVariant, quantity);
     Alert.alert(
-      'Added to Cart',
-      `${product.productCode} (×${quantity}) has been added to your Cart.`
+      'Added to Enquiry List',
+      `${product.productCode} (×${quantity}) has been added to your Enquiry List.`
     );
+  };
+
+  const handleEnquirePress = () => {
+    openProductEnquiry(product, selectedVariant, quantity).catch(() => {});
   };
 
   const displayCategories = product.categories.filter(
@@ -454,14 +507,14 @@ export default function ProductDetailScreen() {
           ]}
         >
           <SecondaryButton
-            label={inCart ? 'Add More to Cart' : 'Add to Cart'}
+            label={inCart ? 'Add More' : 'Add to Enquiry'}
             onPress={handleAddToCart}
             style={{ flex: 1 }}
             leftIcon={<Icon name="cart" size={17} color={Palette.textPrimary} />}
           />
           <PrimaryButton
             label="Enquire"
-            onPress={() => openProductEnquiry(product, selectedVariant, quantity)}
+            onPress={handleEnquirePress}
             style={{ flex: 1 }}
             leftIcon={<Icon name="whatsapp" size={17} color={Palette.buttonText} />}
           />

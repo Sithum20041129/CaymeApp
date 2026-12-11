@@ -12,7 +12,7 @@ import { ProductCard } from '@/components/ui/ProductCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import {
   EmptyState,
-  LoadingGrid,
+  FullScreenLoader,
   PaginationFooter,
 } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
@@ -103,7 +103,7 @@ export default function BrandScreen() {
       />
 
       {isLoading && items.length === 0 ? (
-        <LoadingGrid count={6} />
+        <FullScreenLoader label="Loading..." />
       ) : items.length === 0 ? (
         <EmptyState
           icon="grid"
@@ -193,7 +193,7 @@ export default function BrandScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.background,
+    backgroundColor: Palette.canvas,
   },
   headerBlock: {
     marginBottom: Spacing.md,
