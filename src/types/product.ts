@@ -1,4 +1,4 @@
-export type BrandName = 'Cayman Newlight' | 'Hyundai Lighting' | 'Luceva';
+export type BrandName = string;
 
 export interface ProductVariant {
   itemNo?: string;
@@ -74,10 +74,12 @@ export interface CategoryItem {
 }
 
 export interface BrandItem {
+  id?: number;
   slug: string;
   name: BrandName;
   tagline: string;
   logoUrl?: string;
+  count?: number;
 }
 
 export interface ProjectItem {

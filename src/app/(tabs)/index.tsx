@@ -22,7 +22,7 @@ import { ProductCard } from '@/components/ui/ProductCard';
 import { OfflineBanner } from '@/components/ui/StateViews';
 import { COMPANY_CONFIG } from '@/config/company';
 import { useAppState } from '@/context/AppStateContext';
-import { BRANDS, MAIN_CATEGORIES } from '@/data/catalog';
+import { MAIN_CATEGORIES } from '@/data/catalog';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
   Elevation,
@@ -58,6 +58,7 @@ export default function HomeScreen() {
   } = useResponsive();
   const {
     products,
+    brands,
     cartCount,
     isInCart,
     toggleQuickCart,
@@ -93,14 +94,17 @@ export default function HomeScreen() {
       {
         id: 'commercial',
         eyebrow: 'PROJECT & B2B SUPPLY',
-        title: 'Three curated lighting brands.',
-        subtitle: 'Cayman Newlight, Hyundai Lighting & Luceva under one roof.',
+        title: 'Curated lighting brands.',
+        subtitle:
+          brands.length > 0
+            ? `${brands.map((b) => b.name).join(', ')} under one roof.`
+            : 'Architectural & commercial lighting brands under one roof.',
         ctaLabel: 'Our Story',
         imageUrl: COMPANY_CONFIG.heroImageUrl,
         onPress: () => router.push('/(tabs)/about'),
       },
     ],
-    []
+    [brands]
   );
 
   // Subtle auto-advance for hero carousel
@@ -128,11 +132,13 @@ export default function HomeScreen() {
 
   const featuredProducts = useMemo(() => {
     const target = isTablet ? 8 : 6;
-    const byBrand = [
-      ...products.filter((p) => p.brand === 'Cayman Newlight').slice(0, 3),
-      ...products.filter((p) => p.brand === 'Hyundai Lighting').slice(0, 3),
-      ...products.filter((p) => p.brand === 'Luceva').slice(0, 2),
-    ];
+    const perBrand = Math.max(1, Math.ceil(target / Math.max(brands.length, 1)));
+    const byBrand: typeof products = [];
+    for (const b of brands) {
+      byBrand.push(
+        ...products.filter((p) => p.brand === b.name).slice(0, perBrand)
+      );
+    }
     if (byBrand.length < target) {
       const seen = new Set(byBrand.map((p) => p.id));
       for (const p of products) {
@@ -144,7 +150,7 @@ export default function HomeScreen() {
       }
     }
     return byBrand.slice(0, target);
-  }, [products, isTablet]);
+  }, [products, brands, isTablet]);
 
   const containerConstraint = isTablet
     ? {
@@ -350,7 +356,7 @@ export default function HomeScreen() {
         <View style={[styles.section, containerConstraint]}>
           <SectionDivider title="Our Brands" />
           <View style={styles.brandList}>
-            {BRANDS.map((brand) => (
+            {brands.map((brand) => (
               <Pressable
                 key={brand.slug}
                 onPress={() =>

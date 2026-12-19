@@ -23,11 +23,9 @@ interface ProductCardProps {
 }
 
 function getPrimaryCategoryLabel(product: CatalogProduct): string | null {
+  const brandLower = product.brand.trim().toLowerCase();
   const nonBrand = product.categories.find(
-    (c) =>
-      c !== 'Cayman Newlight' &&
-      c !== 'Hyundai Lighting' &&
-      c !== 'Luceva'
+    (c) => c.trim().toLowerCase() !== brandLower
   );
   return nonBrand ?? null;
 }

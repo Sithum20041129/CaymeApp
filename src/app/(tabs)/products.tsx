@@ -23,11 +23,11 @@ import {
   PaginationFooter,
 } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
-import { BRANDS, MAIN_CATEGORIES, SEED_PRODUCTS } from '@/data/catalog';
+import { MAIN_CATEGORIES, SEED_PRODUCTS } from '@/data/catalog';
 import { usePaginatedProducts } from '@/hooks/usePaginatedProducts';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { BrandName, CatalogProduct, SortOption } from '@/types/product';
-import { countActiveFilters } from '@/utils/filterProducts';
+import { countActiveFilters, isBrandCategory } from '@/utils/filterProducts';
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: 'newest', label: 'Default' },
@@ -40,6 +40,8 @@ export default function ProductsScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const {
     products,
+    brands,
+    brandNames,
     totalProducts,
     hasMoreProducts,
     isLoadingCatalogue,
@@ -62,7 +64,7 @@ export default function ProductsScreen() {
   const [sortModalVisible, setSortModalVisible] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [expandedBrand, setExpandedBrand] = useState<BrandName | null>(
-    'Cayman Newlight'
+    () => brands[0]?.name ?? null
   );
 
   useEffect(() => {
@@ -132,22 +134,14 @@ export default function ProductsScreen() {
       return filterMetadata.brandSubcategories;
     }
     const source = products.length > 0 ? products : SEED_PRODUCTS;
-    const map: Record<BrandName, string[]> = {
-      'Cayman Newlight': [],
-      'Hyundai Lighting': [],
-      Luceva: [],
-    };
-    BRANDS.forEach((b) => {
+    const map: Record<BrandName, string[]> = {};
+    brands.forEach((b) => {
       const catSet = new Set<string>();
       source
         .filter((p) => p.brand === b.name)
         .forEach((p) => {
           p.categories.forEach((c) => {
-            if (
-              c !== 'Cayman Newlight' &&
-              c !== 'Hyundai Lighting' &&
-              c !== 'Luceva'
-            ) {
+            if (!isBrandCategory(c, brandNames)) {
               catSet.add(c);
             }
           });
@@ -155,7 +149,7 @@ export default function ProductsScreen() {
       map[b.name] = Array.from(catSet).sort();
     });
     return map;
-  }, [filterMetadata, products]);
+  }, [filterMetadata, products, brands, brandNames]);
 
   const handleSelectAllProducts = useCallback(() => {
     setFilters((prev) => ({
@@ -453,7 +447,7 @@ export default function ProductsScreen() {
 
             {/* Brands Section with Expandable Subcategories */}
             <Text style={styles.sidebarSectionLabel}>BRANDS</Text>
-            {BRANDS.map((brand) => {
+            {brands.map((brand) => {
               const isExpanded = expandedBrand === brand.name;
               const subcats = brandSubcategories[brand.name] ?? [];
               const isBrandActive =

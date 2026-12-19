@@ -84,7 +84,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="cart"
         options={{
-          title: 'Cart',
+          title: 'Enquiries',
           tabBarIcon: ({ focused }) => (
             <View style={styles.iconWrap}>
               <Icon

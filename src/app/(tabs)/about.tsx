@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/DesignPatterns';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { COMPANY_CONFIG } from '@/config/company';
-import { BRANDS } from '@/data/catalog';
+import { useAppState } from '@/context/AppStateContext';
 import {
   Elevation,
   Palette,
@@ -19,6 +19,8 @@ import {
 } from '@/theme/tokens';
 
 export default function AboutScreen() {
+  const { brands } = useAppState();
+
   return (
     <View style={styles.screen}>
       <ScreenHeader title="About Cayman Lighting" />
@@ -70,7 +72,7 @@ export default function AboutScreen() {
         <View style={styles.section}>
           <SectionDivider title="Our Brands" />
           <View style={styles.cardStack}>
-            {BRANDS.map((brand) => (
+            {brands.map((brand) => (
               <View key={brand.slug} style={styles.brandBox}>
                 <Text style={styles.brandName}>{brand.name}</Text>
                 <Text style={styles.brandDesc}>{brand.tagline}</Text>

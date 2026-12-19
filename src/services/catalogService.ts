@@ -1,5 +1,6 @@
-import { SEED_PRODUCTS } from '@/data/catalog';
+import { BRANDS, SEED_PRODUCTS } from '@/data/catalog';
 import {
+  BrandItem,
   BrandName,
   CatalogProduct,
   FilterState,
@@ -9,7 +10,8 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const CACHE_KEY = '@cayman_catalogue_cache_v2';
-const FILTER_META_CACHE_KEY = '@cayman_filter_meta_v1';
+const FILTER_META_CACHE_KEY = '@cayman_filter_meta_v2';
+const BRANDS_CACHE_KEY = '@cayman_brands_cache_v1';
 const DEFAULT_API_URL = 'https://cayme-api.ghyasirusanjaya.workers.dev';
 const BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL
@@ -21,6 +23,7 @@ interface RawWooProduct {
   id: number;
   name: string;
   slug: string;
+  brand?: string;
   permalink?: string;
   description: string;
   images: { id: number; src: string; alt: string }[];
@@ -56,6 +59,7 @@ export interface FilterOptionsMetadata {
 
 export interface FilterMetadata {
   totalProducts: number;
+  brands?: BrandItem[];
   brandSubcategories: Record<BrandName, string[]>;
   options: FilterOptionsMetadata;
 }
@@ -149,13 +153,17 @@ export function mapRawProduct(raw: RawWooProduct): CatalogProduct {
   const categories = rawCats.map((c) => stripHtml(c.name));
   const variants = parseVariantsFromHtml(raw.description ?? '');
   const first = variants[0] ?? {};
+  const resolvedBrand =
+    typeof raw.brand === 'string' && raw.brand.trim()
+      ? stripHtml(raw.brand)
+      : detectBrand(rawCats);
 
   return {
     id: String(raw.id),
     slug: raw.slug,
     productName: stripHtml(raw.name),
     productCode: stripHtml(raw.name),
-    brand: detectBrand(rawCats),
+    brand: resolvedBrand,
     categories,
     description: '',
     images: (raw.images ?? []).map((img) => img.src).filter(Boolean),
@@ -219,6 +227,72 @@ export async function loadCachedFilterMetadata(): Promise<FilterMetadata | null>
     // Ignore cache read error
   }
   return null;
+}
+
+export async function loadCachedBrands(): Promise<BrandItem[]> {
+  try {
+    const raw = await AsyncStorage.getItem(BRANDS_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as BrandItem[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Fall back to default brands
+  }
+  return BRANDS;
+}
+
+export async function fetchDynamicBrands(
+  externalSignal?: AbortSignal
+): Promise<BrandItem[] | null> {
+  if (!BASE_URL) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      return null;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(`${BASE_URL}/api/brands`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const rawList = (await res.json()) as BrandItem[];
+    if (!Array.isArray(rawList) || rawList.length === 0) return null;
+
+    const normalized: BrandItem[] = rawList
+      .filter((b) => b && typeof b.name === 'string' && b.name.trim())
+      .map((b) => ({
+        id: b.id,
+        slug: b.slug || b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        name: stripHtml(b.name),
+        tagline:
+          b.tagline?.trim() || 'Architectural & LED lighting solutions.',
+        logoUrl: b.logoUrl,
+        count: b.count,
+      }));
+
+    if (normalized.length === 0) return null;
+    AsyncStorage.setItem(BRANDS_CACHE_KEY, JSON.stringify(normalized)).catch(
+      () => {}
+    );
+    return normalized;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 }
 
 function buildProductsUrl(query: ProductsQuery): string {

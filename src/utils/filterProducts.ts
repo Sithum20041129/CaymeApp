@@ -79,7 +79,19 @@ export function productMatchesType(
   );
 }
 
-export function extractAvailableFilterOptions(products: CatalogProduct[]) {
+export function isBrandCategory(
+  categoryName: string,
+  knownBrands: string[] = []
+): boolean {
+  const norm = normalizeCategoryText(categoryName);
+  if (!norm) return false;
+  return knownBrands.some((b) => normalizeCategoryText(b) === norm);
+}
+
+export function extractAvailableFilterOptions(
+  products: CatalogProduct[],
+  knownBrands: string[] = []
+) {
   const categorySet = new Set<string>();
   const brandSet = new Set<BrandName>();
   const typeSet = new Set<string>();
@@ -87,14 +99,17 @@ export function extractAvailableFilterOptions(products: CatalogProduct[]) {
   const cctSet = new Set<string>();
   const voltageSet = new Set<string>();
 
+  const allBrands = new Set<string>(
+    knownBrands.map((b) => normalizeCategoryText(b))
+  );
+  for (const p of products) {
+    if (p.brand) allBrands.add(normalizeCategoryText(p.brand));
+  }
+
   for (const p of products) {
     brandSet.add(p.brand);
     for (const c of p.categories) {
-      if (
-        c !== 'Cayman Newlight' &&
-        c !== 'Hyundai Lighting' &&
-        c !== 'Luceva'
-      ) {
+      if (!allBrands.has(normalizeCategoryText(c))) {
         categorySet.add(c);
       }
       for (const t of KNOWN_TYPES) {

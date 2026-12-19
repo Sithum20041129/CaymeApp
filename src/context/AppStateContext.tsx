@@ -8,17 +8,20 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { SEED_PRODUCTS } from '@/data/catalog';
+import { BRANDS, SEED_PRODUCTS } from '@/data/catalog';
 import {
   cacheDefaultCatalogue,
   DEFAULT_PAGE_SIZE,
+  fetchDynamicBrands,
   fetchFilterMetadata,
   fetchProductsPage,
   FilterMetadata,
+  loadCachedBrands,
   loadCachedCatalogue,
   loadCachedFilterMetadata,
 } from '@/services/catalogService';
 import {
+  BrandItem,
   CatalogProduct,
   EMPTY_FILTERS,
   EnquiryItem,
@@ -48,6 +51,8 @@ function mergeUniqueProducts(
 
 interface AppStateContextValue {
   products: CatalogProduct[];
+  brands: BrandItem[];
+  brandNames: string[];
   totalProducts: number | null;
   hasMoreProducts: boolean;
   isLoadingCatalogue: boolean;
@@ -94,6 +99,7 @@ const AppStateContext = createContext<AppStateContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<CatalogProduct[]>(SEED_PRODUCTS);
+  const [brands, setBrands] = useState<BrandItem[]>(BRANDS);
   const [totalProducts, setTotalProducts] = useState<number | null>(null);
   const [hasMoreProducts, setHasMoreProducts] = useState(false);
   const [isLoadingCatalogue, setIsLoadingCatalogue] = useState(true);
@@ -148,21 +154,27 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async function hydrate() {
       let fallbackProds: CatalogProduct[] = SEED_PRODUCTS;
       try {
-        const [cachedProds, cachedMeta, cartRaw, searchRaw] = await Promise.all(
-          [
+        const [cachedProds, cachedBrands, cachedMeta, cartRaw, searchRaw] =
+          await Promise.all([
             loadCachedCatalogue(),
+            loadCachedBrands(),
             loadCachedFilterMetadata(),
             AsyncStorage.getItem(CART_KEY),
             AsyncStorage.getItem(RECENT_SEARCH_KEY),
-          ]
-        );
+          ]);
 
         if (!mounted) return;
         fallbackProds = cachedProds;
         registerProducts(cachedProds);
         setProducts(cachedProds);
+        if (cachedBrands.length > 0) {
+          setBrands(cachedBrands);
+        }
         if (cachedMeta) {
           setFilterMetadata(cachedMeta);
+          if (cachedMeta.brands && cachedMeta.brands.length > 0) {
+            setBrands(cachedMeta.brands);
+          }
         }
         if (cartRaw) {
           const parsed = JSON.parse(cartRaw) as EnquiryItem[];
@@ -178,19 +190,31 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         // Ignore hydration errors and keep defaults
       }
 
-      // Fetch first page of live products and full filter metadata from Cloudflare backend
-      const [pageResult, metaResult] = await Promise.allSettled([
+      // Fetch first page of live products, dynamic brands, and full filter metadata from Cloudflare backend
+      const [pageResult, brandsResult, metaResult] = await Promise.allSettled([
         fetchProductsPage(
           { page: 1, perPage: DEFAULT_PAGE_SIZE },
           controller.signal
         ),
+        fetchDynamicBrands(controller.signal),
         fetchFilterMetadata(controller.signal),
       ]);
 
       if (!mounted) return;
 
+      if (
+        brandsResult.status === 'fulfilled' &&
+        brandsResult.value &&
+        brandsResult.value.length > 0
+      ) {
+        setBrands(brandsResult.value);
+      }
+
       if (metaResult.status === 'fulfilled' && metaResult.value) {
         setFilterMetadata(metaResult.value);
+        if (metaResult.value.brands && metaResult.value.brands.length > 0) {
+          setBrands(metaResult.value.brands);
+        }
       }
 
       if (pageResult.status === 'fulfilled') {
@@ -229,13 +253,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     isLoadingMoreRef.current = false;
     setIsLoadingMore(false);
 
-    const [pageResult, metaResult] = await Promise.allSettled([
+    const [pageResult, brandsResult, metaResult] = await Promise.allSettled([
       fetchProductsPage({ page: 1, perPage: DEFAULT_PAGE_SIZE }),
+      fetchDynamicBrands(),
       fetchFilterMetadata(),
     ]);
 
+    if (
+      brandsResult.status === 'fulfilled' &&
+      brandsResult.value &&
+      brandsResult.value.length > 0
+    ) {
+      setBrands(brandsResult.value);
+    }
+
     if (metaResult.status === 'fulfilled' && metaResult.value) {
       setFilterMetadata(metaResult.value);
+      if (metaResult.value.brands && metaResult.value.brands.length > 0) {
+        setBrands(metaResult.value.brands);
+      }
     }
 
     if (pageResult.status === 'fulfilled') {
@@ -473,9 +509,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setFilters(EMPTY_FILTERS);
   }, []);
 
+  const brandNames = useMemo(() => brands.map((b) => b.name), [brands]);
+
   const value = useMemo<AppStateContextValue>(
     () => ({
       products,
+      brands,
+      brandNames,
       totalProducts,
       hasMoreProducts,
       isLoadingCatalogue,
@@ -507,6 +547,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       products,
+      brands,
+      brandNames,
       totalProducts,
       hasMoreProducts,
       isLoadingCatalogue,

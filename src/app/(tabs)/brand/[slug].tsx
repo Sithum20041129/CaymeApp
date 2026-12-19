@@ -16,16 +16,23 @@ import {
   PaginationFooter,
 } from '@/components/ui/StateViews';
 import { useAppState } from '@/context/AppStateContext';
-import { BRANDS } from '@/data/catalog';
 import { usePaginatedProducts } from '@/hooks/usePaginatedProducts';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { BrandName, EMPTY_FILTERS, FilterState } from '@/types/product';
+import { isBrandCategory } from '@/utils/filterProducts';
 
 export default function BrandScreen() {
   const { slug, name } = useLocalSearchParams<{ slug: string; name?: string }>();
   const { numColumns, isTablet, maxContentWidth } = useResponsive();
-  const { products, filterMetadata, isInCart, toggleQuickCart } = useAppState();
+  const {
+    products,
+    brands,
+    brandNames,
+    filterMetadata,
+    isInCart,
+    toggleQuickCart,
+  } = useAppState();
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
   const cardWidth =
@@ -33,12 +40,12 @@ export default function BrandScreen() {
 
   const brandInfo = useMemo(
     () =>
-      BRANDS.find(
+      brands.find(
         (b) =>
           b.slug === slug ||
           b.name.toLowerCase() === (name ?? '').toLowerCase()
       ),
-    [slug, name]
+    [brands, slug, name]
   );
 
   const brandName = (brandInfo?.name ?? name ?? 'Brand') as BrandName;
@@ -77,17 +84,13 @@ export default function BrandScreen() {
       .filter((p) => p.brand.toLowerCase() === brandName.toLowerCase())
       .forEach((p) => {
         p.categories.forEach((c) => {
-          if (
-            c !== 'Cayman Newlight' &&
-            c !== 'Hyundai Lighting' &&
-            c !== 'Luceva'
-          ) {
+          if (!isBrandCategory(c, brandNames)) {
             set.add(c);
           }
         });
       });
     return ['All', ...Array.from(set).sort()];
-  }, [filterMetadata, products, brandName]);
+  }, [filterMetadata, products, brandName, brandNames]);
 
   const countDisplay = total ?? items.length;
 

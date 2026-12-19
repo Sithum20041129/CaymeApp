@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Animated,
   Platform,
@@ -123,7 +123,7 @@ export function SearchPillBar({
  * Used inside split panes when switching categories without flashing the whole screen.
  */
 export function TwoDotPulseLoader({ label }: { label?: string }) {
-  const pulse = useRef(new Animated.Value(0)).current;
+  const [pulse] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -198,7 +198,7 @@ export function FadeInView({
   duration?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const opacity = useRef(new Animated.Value(0)).current;
+  const [opacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     const anim = Animated.timing(opacity, {

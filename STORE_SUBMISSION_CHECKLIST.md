@@ -53,7 +53,7 @@ Fill out your public store pages on App Store Connect and Google Play Console:
 - [ ] Paste `https://caymelighting.com/privacy-policy/` into the Privacy Policy URL field in both App Store Connect and Google Play Console.
 
 ### 7. Final Technical Release Steps (Developer)
-- [ ] Deploy the updated product backend (`cayme-api`) so all 514 website products, infinite scroll, and filters are live before reviewers test the app.
+- [x] Deploy the updated product backend (`cayme-api`) so all 514 website products, infinite scroll, and filters are live before reviewers test the app.
 - [ ] Build the final production iOS and Android packages using EAS Build (`eas build --platform all --profile production`).
 - [ ] Test the installed builds on a real iPhone/iPad and Android phone (verify icon, opening logo, product scrolling, filters, and WhatsApp/Email enquiries).
 - [ ] Submit to Apple App Store and Google Play Store for review (approval typically takes **1–5 business days**).

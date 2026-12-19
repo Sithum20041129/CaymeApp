@@ -25,7 +25,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { fetchProductById } from '@/services/catalogService';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { CatalogProduct, ProductSpecifications } from '@/types/product';
-import { SPEC_LABELS } from '@/utils/filterProducts';
+import { isBrandCategory, SPEC_LABELS } from '@/utils/filterProducts';
 import { openProductEnquiry } from '@/utils/whatsapp';
 
 export default function ProductDetailScreen() {
@@ -35,6 +35,7 @@ export default function ProductDetailScreen() {
   const galleryHeight = isTablet ? Math.min(width * 0.52, 460) : width * 0.9;
   const {
     products,
+    brandNames,
     getProductById,
     registerProducts,
     isInCart,
@@ -177,10 +178,7 @@ export default function ProductDetailScreen() {
   const relatedProducts = useMemo(() => {
     if (!product) return [];
     const nonBrandCats = product.categories.filter(
-      (c) =>
-        c !== 'Cayman Newlight' &&
-        c !== 'Hyundai Lighting' &&
-        c !== 'Luceva'
+      (c) => !isBrandCategory(c, brandNames) && c.toLowerCase() !== product.brand.toLowerCase()
     );
     if (nonBrandCats.length === 0) return [];
     return products
@@ -190,7 +188,7 @@ export default function ProductDetailScreen() {
           p.categories.some((c) => nonBrandCats.includes(c))
       )
       .slice(0, 6);
-  }, [products, product]);
+  }, [products, product, brandNames]);
 
   if (!product) {
     return (
@@ -231,10 +229,7 @@ export default function ProductDetailScreen() {
   };
 
   const displayCategories = product.categories.filter(
-    (c) =>
-      c !== 'Cayman Newlight' &&
-      c !== 'Hyundai Lighting' &&
-      c !== 'Luceva'
+    (c) => !isBrandCategory(c, brandNames) && c.toLowerCase() !== product.brand.toLowerCase()
   );
 
   return (

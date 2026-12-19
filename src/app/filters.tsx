@@ -21,8 +21,15 @@ import {
 
 export default function FiltersScreen() {
   const insets = useSafeAreaInsets();
-  const { products, filterMetadata, isOfflineFallback, filters, setFilters, sortBy } =
-    useAppState();
+  const {
+    products,
+    brandNames,
+    filterMetadata,
+    isOfflineFallback,
+    filters,
+    setFilters,
+    sortBy,
+  } = useAppState();
   const [draft, setDraft] = useState<FilterState>(filters);
   const [countState, setCountState] = useState<{
     key: string;
@@ -31,8 +38,9 @@ export default function FiltersScreen() {
 
   const options = useMemo(
     () =>
-      filterMetadata?.options ?? extractAvailableFilterOptions(products),
-    [filterMetadata, products]
+      filterMetadata?.options ??
+      extractAvailableFilterOptions(products, brandNames),
+    [filterMetadata, products, brandNames]
   );
 
   const fallbackMatchingCount = useMemo(
