@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PrimaryButton, SecondaryButton } from '@/components/ui/Buttons';
+import { PrimaryButton } from '@/components/ui/Buttons';
 import { Icon } from '@/components/ui/Icon';
 import { ProductImage } from '@/components/ui/ProductImage';
 import { EmptyState } from '@/components/ui/StateViews';
@@ -16,10 +16,7 @@ import { useAppState } from '@/context/AppStateContext';
 import { useResponsive } from '@/hooks/useResponsive';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { EnquiryItem } from '@/types/product';
-import {
-  openMultipleProductEmailEnquiry,
-  openMultipleProductEnquiry,
-} from '@/utils/whatsapp';
+import { openMultipleProductEnquiry } from '@/utils/whatsapp';
 
 export default function CartScreen() {
   const insets = useSafeAreaInsets();
@@ -156,7 +153,7 @@ export default function CartScreen() {
         <EmptyState
           icon="cart"
           title="Your enquiry list is empty"
-          message="Add lighting products to your enquiry list, select the items you need, and request a quotation via WhatsApp or Email."
+          message="Add lighting products to your enquiry list, select the items you need, and request a quotation via WhatsApp."
           actionLabel="Browse Products"
           onAction={() => router.push('/(tabs)/products')}
         />
@@ -215,23 +212,14 @@ export default function CartScreen() {
               <PrimaryButton
                 label={
                   selectedItems.length > 0
-                    ? `WhatsApp (${selectedItems.length})`
-                    : 'Select items'
+                    ? `Enquire via WhatsApp (${selectedItems.length})`
+                    : 'Select items to enquire'
                 }
                 disabled={selectedItems.length === 0}
                 onPress={() => openMultipleProductEnquiry(selectedItems)}
                 style={{ flex: 1 }}
                 leftIcon={
                   <Icon name="whatsapp" size={18} color={Palette.buttonText} />
-                }
-              />
-              <SecondaryButton
-                label="Email"
-                disabled={selectedItems.length === 0}
-                onPress={() => openMultipleProductEmailEnquiry(selectedItems)}
-                style={{ flex: 0.7 }}
-                leftIcon={
-                  <Icon name="mail" size={17} color={Palette.textPrimary} />
                 }
               />
             </View>
