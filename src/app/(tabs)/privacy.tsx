@@ -5,9 +5,12 @@ import { SecondaryButton } from '@/components/ui/Buttons';
 import { Icon } from '@/components/ui/Icon';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { COMPANY_CONFIG } from '@/config/company';
+import { useAppState } from '@/context/AppStateContext';
 import { Palette, Spacing, Typography } from '@/theme/tokens';
 
 export default function PrivacyPolicyScreen() {
+  const { contactConfig } = useAppState();
+
   return (
     <View style={styles.screen}>
       <ScreenHeader title="Privacy Policy" />
@@ -43,7 +46,7 @@ export default function PrivacyPolicyScreen() {
 
         <Text style={styles.subheading}>Contact</Text>
         <Text style={styles.paragraph}>
-          For privacy-related questions, please contact us at {COMPANY_CONFIG.email} or visit {COMPANY_CONFIG.websiteUrl}.
+          For privacy-related questions, please contact us at {contactConfig.email} or visit {COMPANY_CONFIG.websiteUrl}.
         </Text>
 
         <View style={styles.webLinkBox}>

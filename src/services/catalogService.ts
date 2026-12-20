@@ -1,3 +1,4 @@
+import { COMPANY_CONFIG } from '@/config/company';
 import { BRANDS, SEED_PRODUCTS } from '@/data/catalog';
 import {
   BrandItem,
@@ -12,6 +13,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const CACHE_KEY = '@cayman_catalogue_cache_v2';
 const FILTER_META_CACHE_KEY = '@cayman_filter_meta_v2';
 const BRANDS_CACHE_KEY = '@cayman_brands_cache_v1';
+const CONTACT_CONFIG_CACHE_KEY = '@cayman_contact_config_v1';
 const DEFAULT_API_URL = 'https://cayme-api.ghyasirusanjaya.workers.dev';
 const BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL
@@ -63,6 +65,20 @@ export interface FilterMetadata {
   brandSubcategories: Record<BrandName, string[]>;
   options: FilterOptionsMetadata;
 }
+
+export interface RemoteContactConfig {
+  whatsappNumber: string;
+  whatsappDisplay: string;
+  telephone: string | null;
+  email: string;
+}
+
+export const DEFAULT_CONTACT_CONFIG: RemoteContactConfig = {
+  whatsappNumber: COMPANY_CONFIG.whatsappNumber,
+  whatsappDisplay: COMPANY_CONFIG.whatsappDisplay,
+  telephone: COMPANY_CONFIG.telephone,
+  email: COMPANY_CONFIG.email,
+};
 
 function stripHtml(value: string): string {
   return value
@@ -242,6 +258,82 @@ export async function loadCachedBrands(): Promise<BrandItem[]> {
     // Fall back to default brands
   }
   return BRANDS;
+}
+
+export async function loadCachedContactConfig(): Promise<RemoteContactConfig> {
+  try {
+    const raw = await AsyncStorage.getItem(CONTACT_CONFIG_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<RemoteContactConfig>;
+      const digits = (parsed.whatsappNumber || '').replace(/[^0-9]/g, '');
+      if (digits) {
+        return {
+          whatsappNumber: digits,
+          whatsappDisplay: parsed.whatsappDisplay?.trim() || `+${digits}`,
+          telephone:
+            parsed.telephone === null
+              ? null
+              : parsed.telephone?.trim() || DEFAULT_CONTACT_CONFIG.telephone,
+          email: parsed.email?.trim() || DEFAULT_CONTACT_CONFIG.email,
+        };
+      }
+    }
+  } catch {
+    // Fall back to bundled defaults
+  }
+  return DEFAULT_CONTACT_CONFIG;
+}
+
+/** Fetch dynamic contact config (WhatsApp number, telephone, email) from `cayme-api`. */
+export async function fetchContactConfig(
+  externalSignal?: AbortSignal
+): Promise<RemoteContactConfig | null> {
+  if (!BASE_URL) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      return null;
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(`${BASE_URL}/api/config`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as Partial<RemoteContactConfig>;
+    const digits = (data?.whatsappNumber || '').replace(/[^0-9]/g, '');
+    if (!digits) return null;
+
+    const normalized: RemoteContactConfig = {
+      whatsappNumber: digits,
+      whatsappDisplay: data.whatsappDisplay?.trim() || `+${digits}`,
+      telephone:
+        data.telephone === null
+          ? null
+          : data.telephone?.trim() || `+${digits}`,
+      email: data.email?.trim() || DEFAULT_CONTACT_CONFIG.email,
+    };
+
+    AsyncStorage.setItem(
+      CONTACT_CONFIG_CACHE_KEY,
+      JSON.stringify(normalized)
+    ).catch(() => {});
+    return normalized;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 }
 
 export async function fetchDynamicBrands(

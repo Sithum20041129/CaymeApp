@@ -1,8 +1,7 @@
 import { Image, ImageContentFit } from 'expo-image';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   StyleProp,
   StyleSheet,
   Text,
@@ -12,95 +11,137 @@ import {
 import { Icon } from '@/components/ui/Icon';
 import { Palette, Spacing, Typography } from '@/theme/tokens';
 
+const WSRV_ORIGIN = 'https://wsrv.nl';
+const ALLOWED_WP_HOST = 'caymelighting.com';
+const DEFAULT_CARD_WIDTH = 600;
+
 interface ProductImageProps {
   uri?: string;
   style?: StyleProp<ViewStyle>;
   contentFit?: ImageContentFit;
   transition?: number;
+  maxWidth?: number;
   fallbackIconSize?: number;
   showFallbackLabel?: boolean;
 }
 
 /**
- * In-memory cache & concurrency-limited queue for iOS Canva SVGs.
- * Canva-exported SVGs on caymelighting.com wrap embedded base64 PNG/JPEG
- * rasters inside `<mask>`/`<clipPath>` which iOS SDWebImageSVGCoder renders blank.
+ * Unwraps `/api/image?url=...` proxy URLs (and upgrades insecure http://)
+ * to recover the canonical HTTPS WordPress source image URL.
  */
-const iosSvgCache = new Map<string, string>();
-const iosSvgInFlight = new Map<string, Promise<string | null>>();
+function extractCanonicalSourceUrl(rawUri: string): string | null {
+  try {
+    const parsed = new URL(rawUri);
 
-const MAX_CONCURRENT = 4;
-let activeCount = 0;
-const waitQueue: (() => void)[] = [];
-
-function acquireSlot(): Promise<void> {
-  if (activeCount < MAX_CONCURRENT) {
-    activeCount++;
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    waitQueue.push(() => {
-      activeCount++;
-      resolve();
-    });
-  });
-}
-
-function releaseSlot() {
-  activeCount = Math.max(0, activeCount - 1);
-  const next = waitQueue.shift();
-  if (next) next();
-}
-
-async function resolveIosSvgUri(url: string): Promise<string | null> {
-  const cached = iosSvgCache.get(url);
-  if (cached) return cached;
-
-  const existing = iosSvgInFlight.get(url);
-  if (existing) return existing;
-
-  const promise = (async () => {
-    await acquireSlot();
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
-      const res = await fetch(url, {
-        headers: { Accept: 'image/svg+xml,text/plain,*/*' },
-        signal: controller.signal,
-      });
-      clearTimeout(timer);
-
-      if (!res.ok) return null;
-      const svgText = await res.text();
-      const matches = svgText.match(
-        /data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+/g
-      );
-      if (matches && matches.length > 0) {
-        let largest = matches[0];
-        for (let i = 1; i < matches.length; i++) {
-          if (matches[i].length > largest.length) {
-            largest = matches[i];
-          }
-        }
-        const cleaned = largest.replace(/\s+/g, '');
-        iosSvgCache.set(url, cleaned);
-        return cleaned;
+    // Unwrap cayme-api /api/image?url=... (avoids an extra 302 redirect hop on iOS)
+    if (parsed.pathname === '/api/image') {
+      const inner = parsed.searchParams.get('url');
+      if (inner) {
+        return extractCanonicalSourceUrl(inner);
       }
-      // Pure vector SVG without embedded raster
-      iosSvgCache.set(url, url);
-      return url;
-    } catch {
-      // Do NOT cache failures so subsequent mounts/scrolls can retry cleanly
       return null;
-    } finally {
-      releaseSlot();
     }
-  })();
 
-  iosSvgInFlight.set(url, promise);
-  const result = await promise;
-  iosSvgInFlight.delete(url);
-  return result;
+    // Already a wsrv.nl URL — keep its inner source if present
+    if (parsed.hostname === 'wsrv.nl' || parsed.hostname.endsWith('.wsrv.nl')) {
+      const inner = parsed.searchParams.get('url');
+      if (inner) {
+        return extractCanonicalSourceUrl(inner);
+      }
+      return null;
+    }
+
+    if (
+      parsed.hostname === ALLOWED_WP_HOST ||
+      parsed.hostname.endsWith(`.${ALLOWED_WP_HOST}`)
+    ) {
+      return rawUri.replace(/^http:\/\//i, 'https://');
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isSvgUrl(url: string): boolean {
+  const pathOnly = url.toLowerCase().split('?')[0];
+  return pathOnly.endsWith('.svg');
+}
+
+function isJpegUrl(url: string): boolean {
+  const pathOnly = url.toLowerCase().split('?')[0];
+  return pathOnly.endsWith('.jpg') || pathOnly.endsWith('.jpeg');
+}
+
+function buildWsrvImageUrl(
+  sourceUrl: string,
+  width: number,
+  format: 'png' | 'jpg',
+  options?: { flattenWhiteBg?: boolean; retryToken?: number }
+): string {
+  const safeWidth = Math.min(Math.max(Math.round(width), 120), 1600);
+  const params = new URLSearchParams();
+  params.set('url', sourceUrl);
+  params.set('w', String(safeWidth));
+  params.set('we', '1');
+  params.set('output', format);
+  if (format === 'jpg') {
+    params.set('q', '85');
+    if (options?.flattenWhiteBg) {
+      params.set('bg', 'ffffff');
+    }
+  }
+  if (options?.retryToken) {
+    params.set('t', String(options.retryToken));
+  }
+  return `${WSRV_ORIGIN}/?${params.toString()}`;
+}
+
+/**
+ * Builds a prioritized, iOS/Android-safe list of candidate image URLs:
+ * 1. Direct wsrv.nl rasterized PNG (or JPEG for .jpg) — zero 302 redirect hop,
+ *    handles Canva masked SVGs (like PD-P98722), WebP, and oversized PNGs.
+ * 2. Lightweight white-flattened sRGB JPEG via wsrv.nl (~10-40KB) — guaranteed
+ *    decodable by iOS CGImage/UIImage and recovers from slow cold PNG timeouts.
+ * 3. Direct WordPress URL for raster formats (PNG/JPG), or a final wsrv.nl retry
+ *    for SVGs once the upstream cache has warmed.
+ */
+function buildImageCandidates(uri: string, maxWidth: number): string[] {
+  const canonicalWpUrl = extractCanonicalSourceUrl(uri);
+  if (!canonicalWpUrl) {
+    return [uri];
+  }
+
+  const preferJpg = isJpegUrl(canonicalWpUrl);
+  const svgSource = isSvgUrl(canonicalWpUrl);
+  const candidates: string[] = [];
+
+  // Tier 1: Direct wsrv.nl (preserves transparency for SVG/PNG/WebP, no 302 hop)
+  candidates.push(
+    buildWsrvImageUrl(canonicalWpUrl, maxWidth, preferJpg ? 'jpg' : 'png')
+  );
+
+  // Tier 2: Compact sRGB JPEG fallback (smaller, faster, universally accepted by iOS)
+  const fallbackWidth = Math.min(maxWidth, 640);
+  candidates.push(
+    buildWsrvImageUrl(canonicalWpUrl, fallbackWidth, 'jpg', {
+      flattenWhiteBg: true,
+    })
+  );
+
+  // Tier 3: Direct WordPress URL for standard raster images, or final warm wsrv.nl retry for SVG/WebP
+  if (!svgSource && !canonicalWpUrl.toLowerCase().split('?')[0].endsWith('.webp')) {
+    candidates.push(canonicalWpUrl);
+  } else {
+    candidates.push(
+      buildWsrvImageUrl(canonicalWpUrl, fallbackWidth, 'png', {
+        retryToken: 1,
+      })
+    );
+  }
+
+  return Array.from(new Set(candidates));
 }
 
 export function ProductImage({
@@ -108,61 +149,75 @@ export function ProductImage({
   style,
   contentFit = 'contain',
   transition = 180,
+  maxWidth = DEFAULT_CARD_WIDTH,
   fallbackIconSize = 24,
   showFallbackLabel = false,
 }: ProductImageProps) {
-  const isSvg = Boolean(uri && uri.toLowerCase().split('?')[0].endsWith('.svg'));
-  const needsIosSvgExtract = Platform.OS === 'ios' && isSvg;
+  const candidates = useMemo(
+    () => (uri ? buildImageCandidates(uri, maxWidth) : []),
+    [uri, maxWidth]
+  );
 
-  const [imgState, setImgState] = useState<{
+  const [loadState, setLoadState] = useState<{
     uri: string | undefined;
-    resolvedUri: string | undefined;
-    hasError: boolean;
-  }>(() => ({
+    attemptIndex: number;
+    isLoaded: boolean;
+    failedAll: boolean;
+  }>({
     uri,
-    resolvedUri: !uri
-      ? undefined
-      : needsIosSvgExtract
-        ? iosSvgCache.get(uri)
-        : uri,
-    hasError: false,
-  }));
+    attemptIndex: 0,
+    isLoaded: false,
+    failedAll: false,
+  });
+
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!uri || !needsIosSvgExtract) {
-      return;
-    }
-
-    const cached = iosSvgCache.get(uri);
-    if (cached) {
-      return;
-    }
-
-    let cancelled = false;
-    resolveIosSvgUri(uri).then((extracted) => {
-      if (!cancelled) {
-        if (extracted) {
-          setImgState({ uri, resolvedUri: extracted, hasError: false });
-        } else {
-          setImgState({ uri, resolvedUri: undefined, hasError: true });
-        }
-      }
-    });
-
     return () => {
-      cancelled = true;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
     };
-  }, [uri, needsIosSvgExtract]);
+  }, [uri]);
 
-  const isSameUri = imgState.uri === uri;
-  const hasError = isSameUri ? imgState.hasError : false;
-  const resolvedUri = !uri
-    ? undefined
-    : !needsIosSvgExtract
-      ? uri
-      : (iosSvgCache.get(uri) ?? (isSameUri ? imgState.resolvedUri : undefined));
+  const isCurrentUri = loadState.uri === uri;
+  const attemptIndex = isCurrentUri ? loadState.attemptIndex : 0;
+  const isLoaded = isCurrentUri ? loadState.isLoaded : false;
+  const failedAll = isCurrentUri ? loadState.failedAll : false;
 
-  if (!uri || hasError) {
+  const activeUri = candidates[attemptIndex];
+
+  const handleLoadError = () => {
+    if (!uri) return;
+
+    const nextIndex = attemptIndex + 1;
+    if (nextIndex < candidates.length) {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+      }
+      // Brief delay lets cold upstream image conversions finish caching before retry
+      const delayMs = nextIndex === 1 ? 500 : 1000;
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        setLoadState({
+          uri,
+          attemptIndex: nextIndex,
+          isLoaded: false,
+          failedAll: false,
+        });
+      }, delayMs);
+    } else {
+      setLoadState({
+        uri,
+        attemptIndex,
+        isLoaded: false,
+        failedAll: true,
+      });
+    }
+  };
+
+  if (!uri || !activeUri || failedAll) {
     return (
       <View style={[styles.fallback, style]}>
         <Icon name="grid" size={fallbackIconSize} color={Palette.disabled} />
@@ -173,34 +228,55 @@ export function ProductImage({
     );
   }
 
-  if (!resolvedUri) {
-    return (
-      <View style={[styles.fallback, style]}>
-        <ActivityIndicator size="small" color={Palette.disabled} />
-      </View>
-    );
-  }
-
-  const isDataUri = resolvedUri.startsWith('data:');
-
   return (
-    <Image
-      source={{ uri: resolvedUri }}
-      style={[styles.image, style as never]}
-      contentFit={contentFit}
-      transition={transition}
-      cachePolicy={isDataUri ? 'none' : 'memory-disk'}
-      onError={() =>
-        setImgState({ uri, resolvedUri: undefined, hasError: true })
-      }
-    />
+    <View style={[styles.container, style]}>
+      {!isLoaded && (
+        <View style={styles.loaderOverlay} pointerEvents="none">
+          <ActivityIndicator size="small" color={Palette.disabled} />
+        </View>
+      )}
+      <Image
+        source={{ uri: activeUri, cacheKey: activeUri }}
+        recyclingKey={activeUri}
+        style={styles.image}
+        contentFit={contentFit}
+        transition={transition}
+        cachePolicy="memory-disk"
+        allowDownscaling={false}
+        onLoad={() =>
+          setLoadState({
+            uri,
+            attemptIndex,
+            isLoaded: true,
+            failedAll: false,
+          })
+        }
+        onError={handleLoadError}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    height: '100%',
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   image: {
     width: '100%',
     height: '100%',
+  },
+  loaderOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   fallback: {
     width: '100%',

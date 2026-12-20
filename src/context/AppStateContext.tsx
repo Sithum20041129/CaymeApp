@@ -11,14 +11,18 @@ import React, {
 import { BRANDS, SEED_PRODUCTS } from '@/data/catalog';
 import {
   cacheDefaultCatalogue,
+  DEFAULT_CONTACT_CONFIG,
   DEFAULT_PAGE_SIZE,
+  fetchContactConfig,
   fetchDynamicBrands,
   fetchFilterMetadata,
   fetchProductsPage,
   FilterMetadata,
   loadCachedBrands,
   loadCachedCatalogue,
+  loadCachedContactConfig,
   loadCachedFilterMetadata,
+  RemoteContactConfig,
 } from '@/services/catalogService';
 import {
   BrandItem,
@@ -29,6 +33,7 @@ import {
   ProductVariant,
   SortOption,
 } from '@/types/product';
+import { setRuntimeContactConfig } from '@/utils/whatsapp';
 
 const CART_KEY = '@cayman_cart_v1';
 const RECENT_SEARCH_KEY = '@cayman_recent_searches_v1';
@@ -62,6 +67,7 @@ interface AppStateContextValue {
   loadMoreProducts: () => Promise<void>;
 
   filterMetadata: FilterMetadata | null;
+  contactConfig: RemoteContactConfig;
   registerProducts: (items: CatalogProduct[]) => void;
   getProductById: (idOrSlug: string) => CatalogProduct | undefined;
 
@@ -107,6 +113,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [isOfflineFallback, setIsOfflineFallback] = useState(false);
   const [filterMetadata, setFilterMetadata] = useState<FilterMetadata | null>(
     null
+  );
+  const [contactConfig, setContactConfig] = useState<RemoteContactConfig>(
+    DEFAULT_CONTACT_CONFIG
   );
 
   const [cartItems, setCartItems] = useState<EnquiryItem[]>([]);
@@ -154,14 +163,21 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     async function hydrate() {
       let fallbackProds: CatalogProduct[] = SEED_PRODUCTS;
       try {
-        const [cachedProds, cachedBrands, cachedMeta, cartRaw, searchRaw] =
-          await Promise.all([
-            loadCachedCatalogue(),
-            loadCachedBrands(),
-            loadCachedFilterMetadata(),
-            AsyncStorage.getItem(CART_KEY),
-            AsyncStorage.getItem(RECENT_SEARCH_KEY),
-          ]);
+        const [
+          cachedProds,
+          cachedBrands,
+          cachedMeta,
+          cachedContact,
+          cartRaw,
+          searchRaw,
+        ] = await Promise.all([
+          loadCachedCatalogue(),
+          loadCachedBrands(),
+          loadCachedFilterMetadata(),
+          loadCachedContactConfig(),
+          AsyncStorage.getItem(CART_KEY),
+          AsyncStorage.getItem(RECENT_SEARCH_KEY),
+        ]);
 
         if (!mounted) return;
         fallbackProds = cachedProds;
@@ -176,6 +192,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             setBrands(cachedMeta.brands);
           }
         }
+        setContactConfig(cachedContact);
+        setRuntimeContactConfig(cachedContact);
         if (cartRaw) {
           const parsed = JSON.parse(cartRaw) as EnquiryItem[];
           setCartItems(
@@ -190,17 +208,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         // Ignore hydration errors and keep defaults
       }
 
-      // Fetch first page of live products, dynamic brands, and full filter metadata from Cloudflare backend
-      const [pageResult, brandsResult, metaResult] = await Promise.allSettled([
-        fetchProductsPage(
-          { page: 1, perPage: DEFAULT_PAGE_SIZE },
-          controller.signal
-        ),
-        fetchDynamicBrands(controller.signal),
-        fetchFilterMetadata(controller.signal),
-      ]);
+      // Fetch first page of live products, dynamic brands, contact config, and full filter metadata from Cloudflare backend
+      const [pageResult, brandsResult, metaResult, contactResult] =
+        await Promise.allSettled([
+          fetchProductsPage(
+            { page: 1, perPage: DEFAULT_PAGE_SIZE },
+            controller.signal
+          ),
+          fetchDynamicBrands(controller.signal),
+          fetchFilterMetadata(controller.signal),
+          fetchContactConfig(controller.signal),
+        ]);
 
       if (!mounted) return;
+
+      if (contactResult.status === 'fulfilled' && contactResult.value) {
+        setContactConfig(contactResult.value);
+        setRuntimeContactConfig(contactResult.value);
+      }
 
       if (
         brandsResult.status === 'fulfilled' &&
@@ -253,11 +278,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     isLoadingMoreRef.current = false;
     setIsLoadingMore(false);
 
-    const [pageResult, brandsResult, metaResult] = await Promise.allSettled([
-      fetchProductsPage({ page: 1, perPage: DEFAULT_PAGE_SIZE }),
-      fetchDynamicBrands(),
-      fetchFilterMetadata(),
-    ]);
+    const [pageResult, brandsResult, metaResult, contactResult] =
+      await Promise.allSettled([
+        fetchProductsPage({ page: 1, perPage: DEFAULT_PAGE_SIZE }),
+        fetchDynamicBrands(),
+        fetchFilterMetadata(),
+        fetchContactConfig(),
+      ]);
+
+    if (contactResult.status === 'fulfilled' && contactResult.value) {
+      setContactConfig(contactResult.value);
+      setRuntimeContactConfig(contactResult.value);
+    }
 
     if (
       brandsResult.status === 'fulfilled' &&
@@ -524,6 +556,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       refreshCatalogue,
       loadMoreProducts,
       filterMetadata,
+      contactConfig,
       registerProducts,
       getProductById,
       cartItems,
@@ -557,6 +590,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       refreshCatalogue,
       loadMoreProducts,
       filterMetadata,
+      contactConfig,
       registerProducts,
       getProductById,
       cartItems,

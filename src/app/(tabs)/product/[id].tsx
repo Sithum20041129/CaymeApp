@@ -294,6 +294,7 @@ export default function ProductDetailScreen() {
                           uri={item}
                           style={{ width: imgWidth, height: imgHeight }}
                           contentFit="contain"
+                          maxWidth={1000}
                           transition={200}
                         />
                       </Pressable>
@@ -536,6 +537,7 @@ export default function ProductDetailScreen() {
               uri={product.images[activeImageIndex]}
               style={{ width, height: Math.min(width * 1.1, 680) }}
               contentFit="contain"
+              maxWidth={1200}
             />
           )}
         </View>

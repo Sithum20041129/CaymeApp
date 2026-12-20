@@ -31,8 +31,8 @@
       }
     },
     "android": {
-      "package": "com.caymanlighting.app",
-      "versionCode": 1,
+      "package": "com.caymanlighting.catalog",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

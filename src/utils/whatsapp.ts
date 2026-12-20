@@ -3,6 +3,42 @@ import { Alert, Linking, Platform } from 'react-native';
 import { COMPANY_CONFIG } from '@/config/company';
 import { CatalogProduct, EnquiryItem, ProductVariant } from '@/types/product';
 
+export interface RuntimeContactConfig {
+  whatsappNumber: string;
+  whatsappDisplay: string;
+  telephone: string | null;
+  email: string;
+}
+
+let runtimeContact: RuntimeContactConfig = {
+  whatsappNumber: COMPANY_CONFIG.whatsappNumber,
+  whatsappDisplay: COMPANY_CONFIG.whatsappDisplay,
+  telephone: COMPANY_CONFIG.telephone,
+  email: COMPANY_CONFIG.email,
+};
+
+export function setRuntimeContactConfig(
+  next: Partial<RuntimeContactConfig>
+): void {
+  const digits = (next.whatsappNumber ?? runtimeContact.whatsappNumber).replace(
+    /[^0-9]/g,
+    ''
+  );
+  runtimeContact = {
+    whatsappNumber: digits || COMPANY_CONFIG.whatsappNumber,
+    whatsappDisplay:
+      next.whatsappDisplay?.trim() ||
+      (digits ? `+${digits}` : COMPANY_CONFIG.whatsappDisplay),
+    telephone:
+      next.telephone === undefined ? runtimeContact.telephone : next.telephone,
+    email: next.email?.trim() || runtimeContact.email,
+  };
+}
+
+export function getRuntimeContactConfig(): RuntimeContactConfig {
+  return runtimeContact;
+}
+
 export function formatProductEnquiryMessage(
   product: CatalogProduct,
   selectedVariant?: ProductVariant,
@@ -62,13 +98,13 @@ export function formatMultipleEnquiryMessage(items: EnquiryItem[]): string {
 }
 
 export function buildWhatsAppUrl(message: string): string {
-  const phone = COMPANY_CONFIG.whatsappNumber.replace(/[^0-9]/g, '');
+  const phone = runtimeContact.whatsappNumber.replace(/[^0-9]/g, '');
   const encoded = encodeURIComponent(message);
   return `https://wa.me/${phone}?text=${encoded}`;
 }
 
 export function buildNativeWhatsAppUrl(message: string): string {
-  const phone = COMPANY_CONFIG.whatsappNumber.replace(/[^0-9]/g, '');
+  const phone = runtimeContact.whatsappNumber.replace(/[^0-9]/g, '');
   const encoded = encodeURIComponent(message);
   return `whatsapp://send?phone=${phone}&text=${encoded}`;
 }
@@ -78,7 +114,7 @@ export function buildEmailEnquiryUrl(subject: string, message: string): string {
     subject,
     body: message,
   });
-  return `mailto:${COMPANY_CONFIG.email}?${params.toString()}`;
+  return `mailto:${runtimeContact.email}?${params.toString()}`;
 }
 
 export async function openEmailEnquiry(
@@ -94,13 +130,13 @@ export async function openEmailEnquiry(
     }
     Alert.alert(
       'Email Not Configured',
-      `No email client is configured on this device. Please send your enquiry to ${COMPANY_CONFIG.email}.`
+      `No email client is configured on this device. Please send your enquiry to ${runtimeContact.email}.`
     );
     return false;
   } catch {
     Alert.alert(
       'Could Not Open Email',
-      `Please contact us directly at ${COMPANY_CONFIG.email}.`
+      `Please contact us directly at ${runtimeContact.email}.`
     );
     return false;
   }
@@ -156,7 +192,7 @@ async function openWhatsAppWithMessage(
   } catch {
     Alert.alert(
       'Could Not Open WhatsApp',
-      `Please message us on WhatsApp at ${COMPANY_CONFIG.whatsappDisplay}.`
+      `Please message us on WhatsApp at ${runtimeContact.whatsappDisplay}.`
     );
     return false;
   }

@@ -1,6 +1,7 @@
 import { PrimaryButton } from '@/components/ui/Buttons';
 import { Icon } from '@/components/ui/Icon';
 import { COMPANY_CONFIG } from '@/config/company';
+import { useAppState } from '@/context/AppStateContext';
 import { Palette, Radii, Spacing, Typography } from '@/theme/tokens';
 import { openEmailEnquiry, openGeneralEnquiry } from '@/utils/whatsapp';
 import { router } from 'expo-router';
@@ -17,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function ContactScreen() {
   const insets = useSafeAreaInsets();
+  const { contactConfig } = useAppState();
 
   const handleOpenEmail = () => {
     openEmailEnquiry(
@@ -74,7 +76,7 @@ export default function ContactScreen() {
               </View>
               <View>
                 <Text style={styles.rowTitle}>Email</Text>
-                <Text style={styles.rowValue}>{COMPANY_CONFIG.email}</Text>
+                <Text style={styles.rowValue}>{contactConfig.email}</Text>
               </View>
             </View>
             <Icon name="external" size={16} color={Palette.textSecondary} />
@@ -96,10 +98,10 @@ export default function ContactScreen() {
             <Icon name="external" size={16} color={Palette.textSecondary} />
           </Pressable>
 
-          {COMPANY_CONFIG.telephone ? (
+          {contactConfig.telephone ? (
             <Pressable
               onPress={() =>
-                Linking.openURL(`tel:${COMPANY_CONFIG.telephone}`).catch(() => { })
+                Linking.openURL(`tel:${contactConfig.telephone}`).catch(() => { })
               }
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
@@ -109,7 +111,7 @@ export default function ContactScreen() {
                 </View>
                 <View>
                   <Text style={styles.rowTitle}>Telephone</Text>
-                  <Text style={styles.rowValue}>{COMPANY_CONFIG.telephone}</Text>
+                  <Text style={styles.rowValue}>{contactConfig.telephone}</Text>
                 </View>
               </View>
               <Icon name="external" size={16} color={Palette.textSecondary} />
